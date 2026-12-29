@@ -110,6 +110,74 @@
 
     .mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
 
+    .more-wrap {
+      position: relative;
+      display: inline-flex;
+    }
+
+    .more-menu {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      min-width: 215px;
+      padding: 7px;
+      border-radius: 18px;
+      background: rgba(10, 20, 48, 0.86);
+      border: 1px solid rgba(186, 230, 253, 0.3);
+      box-shadow: 0 18px 40px rgba(4, 10, 28, 0.52);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 35;
+      transform-origin: top right;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .more-menu.hidden {
+      opacity: 0;
+      transform: scale(0.94) translateY(-6px);
+      pointer-events: none;
+    }
+
+    .more-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 12px;
+      border: none;
+      border-radius: 12px;
+      background: transparent;
+      color: #f8fbff;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .more-item:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .more-item.active {
+      background: rgba(94, 242, 214, 0.18);
+      color: #78f5d4;
+    }
+
+    .more-item.danger {
+      color: #fca5a5;
+    }
+
+    .more-item.danger:hover {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fecaca;
+    }
+
     /* Compact Live Podium / Leaderboard (Right Edge) */
     .podium-panel {
       position: fixed;
@@ -311,7 +379,18 @@
     <div class="hud-group">
       <button type="button" class="glass-pill" id="qrToggleBtn">📱 QR Göster</button>
       <button type="button" class="glass-pill" id="podiumToggleBtn">🏆 Sıralama</button>
-      <button type="button" class="glass-pill" id="demoToggleBtn" title="Önizleme için örnek yıldız pilotlar">✨ Demo</button>
+      <div class="more-wrap">
+        <button type="button" class="glass-pill" id="moreBtn" aria-expanded="false">⋯ Daha Fazla</button>
+        <div class="more-menu hidden" id="moreMenu" role="menu">
+          <button type="button" class="more-item" id="demoToggleBtn" role="menuitem">
+            <span>✨ Demo Önizleme</span>
+            <span id="demoStateTag" style="font-size:11px; opacity:0.7;">Kapalı</span>
+          </button>
+          <button type="button" class="more-item danger" id="kickAllBtn" role="menuitem">
+            <span>🧹 Tüm Kullanıcıları At</span>
+          </button>
+        </div>
+      </div>
       <button type="button" class="glass-pill" id="fsBtn" aria-label="Tam ekran">⛶</button>
     </div>
   </header>
@@ -342,6 +421,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=3"></script>
+  <script type="module" src="./js/tahta.js?v=4"></script>
 </body>
 </html>

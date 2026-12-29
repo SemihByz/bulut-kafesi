@@ -12,8 +12,8 @@ import {
   getRoomFromUrl,
   getJoinUrl,
   sanitizeRoomCode,
-} from './realtime.js?v=3';
-import { renderQrToCanvas } from './qr.js?v=3';
+} from './realtime.js?v=4';
+import { renderQrToCanvas } from './qr.js?v=4';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },
@@ -180,11 +180,36 @@ class LiveSkyBoard {
       if (e.target === modal) modal.classList.add('hidden');
     });
 
+    const moreBtn = document.getElementById('moreBtn');
+    const moreMenu = document.getElementById('moreMenu');
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = moreMenu.classList.contains('hidden');
+      moreMenu.classList.toggle('hidden', !willOpen);
+      moreBtn.setAttribute('aria-expanded', String(willOpen));
+    });
+    document.addEventListener('click', () => {
+      moreMenu.classList.add('hidden');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    });
+
     document.getElementById('podiumToggleBtn').addEventListener('click', () => {
       document.getElementById('podiumPanel').classList.toggle('hidden');
     });
 
-    document.getElementById('demoToggleBtn').addEventListener('click', () => this._toggleDemo());
+    document.getElementById('demoToggleBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._toggleDemo();
+      moreMenu.classList.add('hidden');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    });
+
+    document.getElementById('kickAllBtn').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      moreMenu.classList.add('hidden');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      await this._kickAllPlayers();
+    });
 
     document.getElementById('fsBtn').addEventListener('click', () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -221,12 +246,29 @@ class LiveSkyBoard {
     });
   }
 
+  _updateDemoButtonUi() {
+    const btn = document.getElementById('demoToggleBtn');
+    const tag = document.getElementById('demoStateTag');
+    if (btn) btn.classList.toggle('active', this.demoActive);
+    if (tag) tag.textContent = this.demoActive ? 'Açık' : 'Kapalı';
+  }
+
+  async _kickAllPlayers() {
+    if (this.demoActive) this._stopDemo();
+    await this.watcher.kickAll();
+    // Clear current board immediately; any remaining clients auto-disconnect via kick_all broadcast
+    this.realPlayers = [];
+    this.actors.clear();
+    this._syncActors();
+  }
+
   _toggleDemo() {
     if (this.demoActive) {
       this._stopDemo();
       return;
     }
     this.demoActive = true;
+    this._updateDemoButtonUi();
     const sampleNames = ['Zeynep', 'Efe', 'Ayşe', 'Kerem', 'Defne', 'Mert', 'Elif', 'Emre', 'Selin', 'Arda'];
     this.demoPlayers = sampleNames.map((name, i) => {
       const bandIdx = Math.min(ALT_BANDS.length - 1, Math.floor(Math.random() * 5));
@@ -259,6 +301,7 @@ class LiveSkyBoard {
     this.demoPlayers = [];
     clearInterval(this.demoTickTimer);
     this.demoTickTimer = null;
+    this._updateDemoButtonUi();
     this._syncActors();
   }
 
@@ -271,6 +314,28 @@ class LiveSkyBoard {
     return lerp(this.h * 0.87, this.h * 0.13, clamp(normAlt, 0, 1));
   }
 
+  _getSafeStarBounds() {
+    const leftMin = Math.min(this.w * 0.22, 132);
+    let rightMax = this.w - 86;
+    const podium = document.getElementById('podiumPanel');
+    if (podium && !podium.classList.contains('hidden')) {
+      const rect = podium.getBoundingClientRect();
+      // Keep generous horizontal clearance so neither the star aura nor its name pill ever sits under the leaderboard!
+      if (rect.width > 0) {
+        rightMax = Math.min(rightMax, rect.left - 88);
+      }
+    }
+    if (rightMax < leftMin + 60) {
+      rightMax = leftMin + 60;
+    }
+    return { leftMin, rightMax };
+  }
+
+  _slotToSafeX(slotFrac) {
+    const { leftMin, rightMax } = this._getSafeStarBounds();
+    return lerp(leftMin, rightMax, clamp(slotFrac, 0, 1));
+  }
+
   _syncActors() {
     const players = this._getVisiblePlayers();
     const seen = new Set();
@@ -279,20 +344,21 @@ class LiveSkyBoard {
     document.getElementById('playerCountPill').textContent = `${players.length} Kurye`;
     document.getElementById('emptyBanner').classList.toggle('hidden', players.length > 0);
 
-    // Spread players horizontally in deterministic pleasing golden-ratio slots between 14% and 76% width
-    players.forEach((p, idx) => {
+    // Spread players horizontally in deterministic pleasing golden-ratio slots strictly inside safe non-podium zone
+    players.forEach((p) => {
       seen.add(p.id);
       const h = hashStr(p.id);
-      const goldenSlot = ((h * 0.61803398875) % 1);
-      const targetXFrac = 0.15 + goldenSlot * 0.62;
+      const slotFrac = (h * 0.61803398875) % 1;
 
       const existing = this.actors.get(p.id);
       if (!existing) {
         const y0 = this._altToY(p.alt);
-        const x0 = targetXFrac * this.w;
+        const x0 = this._slotToSafeX(slotFrac);
         this.actors.set(p.id, {
           ...p,
-          xFrac: targetXFrac,
+          slotFrac,
+          drawX: x0,
+          drawY: y0,
           curAlt: p.alt,
           targetAlt: p.alt,
           phase: (h % 628) / 100,
@@ -311,7 +377,7 @@ class LiveSkyBoard {
         existing.done = p.done;
         if (climbed || justFinished) {
           existing.pulse = 1.4;
-          const sx = existing.xFrac * this.w;
+          const sx = existing.drawX ?? this._slotToSafeX(existing.slotFrac);
           const sy = this._altToY(existing.curAlt);
           this._spawnStarBurst(sx, sy, p.color, justFinished ? 36 : 16);
         }
@@ -414,12 +480,15 @@ class LiveSkyBoard {
       }
     }
 
+    const { leftMin, rightMax } = this._getSafeStarBounds();
     for (const actor of this.actors.values()) {
       const diff = actor.targetAlt - actor.curAlt;
       actor.curAlt += diff * Math.min(1, dt * 2.6);
       actor.pulse = Math.max(0, actor.pulse - dt * 1.4);
 
-      const x = actor.xFrac * this.w + Math.sin(this.time * 0.9 + actor.phase) * 14;
+      const baseTargetX = lerp(leftMin, rightMax, clamp(actor.slotFrac ?? 0.5, 0, 1));
+      const desiredX = clamp(baseTargetX + Math.sin(this.time * 0.9 + actor.phase) * 12, leftMin, rightMax);
+      const x = actor.drawX === undefined ? desiredX : lerp(actor.drawX, desiredX, Math.min(1, dt * 5));
       const y = this._altToY(actor.curAlt) + Math.cos(this.time * 1.3 + actor.phase) * 5;
       actor.drawX = x;
       actor.drawY = y;
@@ -694,7 +763,7 @@ class LiveSkyBoard {
   _drawPlayerStars(ctx) {
     ctx.save();
     for (const a of this.actors.values()) {
-      const x = a.drawX ?? a.xFrac * this.w;
+      const x = a.drawX ?? this._slotToSafeX(a.slotFrac ?? 0.5);
       const y = a.drawY ?? this._altToY(a.curAlt);
       const col = a.color || '#ffd166';
       const twinkle = 0.88 + 0.18 * Math.sin(this.time * 3.4 + a.phase);

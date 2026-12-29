@@ -16,7 +16,7 @@ import {
   PlayerPresenceSession,
   getRoomFromUrl,
   sanitizeRoomCode,
-} from './realtime.js?v=3';
+} from './realtime.js?v=4';
 
 const STORAGE_KEY = 'bulut_kafesi_progress_v4';
 
@@ -368,7 +368,20 @@ class BulutKafesiGame {
           if (!this.liveChipTxt) return;
           if (status === 'connected') this.liveChipTxt.textContent = this.roomCode;
           else if (status === 'connecting') this.liveChipTxt.textContent = '...';
+          else if (status === 'kicked') this.liveChipTxt.textContent = 'Çıkarıldı';
           else this.liveChipTxt.textContent = 'Çevrimdışı';
+        },
+        () => {
+          // Teacher cleared the room: return cleanly to intro lobby so student can rejoin fresh
+          this.started = false;
+          this.busy = false;
+          this.finaleOverlay?.classList.add('hidden');
+          this.stageWorld.classList.add('hidden');
+          this.introLayer.classList.remove('gone');
+          this.liveChip?.classList.add('hidden');
+          this.hintBtn.style.display = 'none';
+          this.sky.setAltitude(0, false);
+          this.showToast('Oda sıfırlandı — tekrar katılabilirsin ✨', 3200);
         }
       );
     }

@@ -90,10 +90,11 @@ export class PlayerPresenceSession {
     this.onStatus = null;
   }
 
-  async connect({ room, name, color, alt = 0, levelIdx = 0, stars = 0, done = false }, onStatus = null) {
+  async connect({ room, name, color, alt = 0, levelIdx = 0, stars = 0, done = false }, onStatus = null, onKicked = null) {
     await this.disconnect();
     this.room = sanitizeRoomCode(room);
     this.onStatus = onStatus;
+    this.onKicked = onKicked;
     this.state = {
       id: this.playerId,
       name: (name || 'Kurye').trim().slice(0, 18) || 'Kurye',
@@ -114,6 +115,12 @@ export class PlayerPresenceSession {
           broadcast: { self: false },
           presence: { enabled: true, key: this.playerId },
         },
+      });
+
+      this.channel.on('broadcast', { event: 'kick_all' }, async () => {
+        await this.disconnect();
+        this._emit('kicked');
+        if (this.onKicked) this.onKicked();
       });
 
       this.channel.subscribe(async (status) => {
@@ -226,6 +233,21 @@ export class BoardPresenceWatcher {
     } catch (err) {
       console.warn('Board watcher error:', err);
       onStatus?.('error');
+    }
+  }
+
+  async kickAll() {
+    if (!this.channel) return false;
+    try {
+      await this.channel.send({
+        type: 'broadcast',
+        event: 'kick_all',
+        payload: { ts: Date.now() },
+      });
+      return true;
+    } catch (err) {
+      console.warn('Kick all broadcast error:', err);
+      return false;
     }
   }
 
