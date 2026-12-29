@@ -149,6 +149,8 @@ export class SkyWorldEngine {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
+    this.fxCanvas = document.getElementById('fxCanvas');
+    this.fxCtx = this.fxCanvas ? this.fxCanvas.getContext('2d') : null;
     this.w = 1;
     this.h = 1;
     this.dpr = 1;
@@ -352,6 +354,11 @@ export class SkyWorldEngine {
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.fxCanvas && this.fxCtx) {
+      this.fxCanvas.width = Math.floor(this.w * this.dpr);
+      this.fxCanvas.height = Math.floor(this.h * this.dpr);
+      this.fxCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
   }
 
   setAltitude(normAlt, instant = false) {
@@ -758,9 +765,17 @@ export class SkyWorldEngine {
     }
 
     // 14. Interactive Drag Silk Ribbon + Active 2.5D Paper-Plane Flights + Particle Bursts
-    this._drawDragTrail(ctx);
-    this._drawFlights(ctx);
-    this._drawBursts(ctx);
+    // Rendered on foreground #fxCanvas (z-index: 60) so completion effects stay above all cards/UI!
+    if (this.fxCtx) {
+      this.fxCtx.clearRect(0, 0, w, h);
+      this._drawDragTrail(this.fxCtx);
+      this._drawFlights(this.fxCtx);
+      this._drawBursts(this.fxCtx);
+    } else {
+      this._drawDragTrail(ctx);
+      this._drawFlights(ctx);
+      this._drawBursts(ctx);
+    }
 
     // 15. Subtle Atmospheric Lightning Sheet Glow
     if (this.lightningFlash > 0.02) {

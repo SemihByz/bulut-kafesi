@@ -24,11 +24,13 @@
 
   /* ---- 16:9 Otomatik Ölçekleme ---- */
   function updateScale() {
-    const padX = 28;
-    const padY = 66;
+    const isFs = document.body.classList.contains('is-fullscreen') || Boolean(document.fullscreenElement);
+    const padX = isFs ? 0 : 28;
+    const padY = isFs ? 0 : 66;
     const vw = Math.max(320, window.innerWidth - padX);
     const vh = Math.max(240, window.innerHeight - padY);
-    const scale = Math.min(vw / STAGE_W, vh / STAGE_H, 1.35);
+    const rawScale = Math.min(vw / STAGE_W, vh / STAGE_H);
+    const scale = isFs ? rawScale : Math.min(rawScale, 1.35);
     document.documentElement.style.setProperty('--stage-scale', scale.toFixed(4));
   }
 
@@ -308,18 +310,55 @@
     overviewOverlay.classList.toggle('is-open');
   }
 
-  function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
+  let nativeFsActive = false;
+
+  function syncFullscreenState(forceState) {
+    const active = typeof forceState === 'boolean' ? forceState : Boolean(document.fullscreenElement);
+    document.body.classList.toggle('is-fullscreen', active);
+    updateScale();
+  }
+
+  function enterFullscreen() {
+    // Önce sahneyi anında tam çerçeveye oturt, alt barı gizle ve çıkış düğmesini göster
+    syncFullscreenState(true);
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
     }
   }
+
+  function exitFullscreen() {
+    nativeFsActive = false;
+    syncFullscreenState(false);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function toggleFullscreen() {
+    const isFs = document.body.classList.contains('is-fullscreen') || Boolean(document.fullscreenElement);
+    if (!isFs) {
+      enterFullscreen();
+    } else {
+      exitFullscreen();
+    }
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      nativeFsActive = true;
+      syncFullscreenState(true);
+    } else if (nativeFsActive) {
+      nativeFsActive = false;
+      syncFullscreenState(false);
+    }
+  });
 
   notesToggleBtn?.addEventListener('click', toggleNotes);
   document.getElementById('overviewToggleBtn')?.addEventListener('click', toggleOverview);
   document.getElementById('overviewCloseBtn')?.addEventListener('click', toggleOverview);
   document.getElementById('fullscreenBtn')?.addEventListener('click', toggleFullscreen);
+  document.getElementById('fsExitBtn')?.addEventListener('click', exitFullscreen);
 
   /* ---- Klavye Kısayolları ---- */
   window.addEventListener('keydown', (e) => {
@@ -341,6 +380,9 @@
       overviewOverlay?.classList.remove('is-open');
       notesDrawer?.classList.remove('is-open');
       notesToggleBtn?.classList.remove('is-on');
+      if (document.body.classList.contains('is-fullscreen')) {
+        exitFullscreen();
+      }
     }
   });
 
