@@ -90,6 +90,7 @@ class LiveSkyBoard {
     this.kickedIds = new Map();
     this.kickEpoch = 0;
     this._loadKickState(this.room);
+    this.moreUnlocked = false;
     this.demoActive = false;
     this.demoPlayers = [];
     this.demoTickTimer = null;
@@ -427,8 +428,48 @@ class LiveSkyBoard {
 
     const moreBtn = document.getElementById('moreBtn');
     const moreMenu = document.getElementById('moreMenu');
+    const passModal = document.getElementById('passModal');
+    const passInput = document.getElementById('adminPassInput');
+    const passErr = document.getElementById('adminPassErr');
+
+    const submitPass = () => {
+      if (passInput.value === 'bulut123') {
+        this.moreUnlocked = true;
+        passErr.textContent = '';
+        passInput.value = '';
+        passModal.classList.add('hidden');
+        moreMenu.classList.remove('hidden');
+        moreBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        passErr.textContent = 'Hatalı şifre';
+        passInput.value = '';
+        passInput.focus();
+      }
+    };
+
+    document.getElementById('passModalSubmit').addEventListener('click', submitPass);
+    document.getElementById('passModalCancel').addEventListener('click', () => {
+      passErr.textContent = '';
+      passInput.value = '';
+      passModal.classList.add('hidden');
+    });
+    passInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitPass();
+      else if (e.key === 'Escape') passModal.classList.add('hidden');
+    });
+    passModal.addEventListener('click', (e) => {
+      if (e.target === passModal) passModal.classList.add('hidden');
+    });
+
     moreBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (!this.moreUnlocked) {
+        passErr.textContent = '';
+        passInput.value = '';
+        passModal.classList.remove('hidden');
+        setTimeout(() => passInput.focus(), 30);
+        return;
+      }
       const willOpen = moreMenu.classList.contains('hidden');
       moreMenu.classList.toggle('hidden', !willOpen);
       moreBtn.setAttribute('aria-expanded', String(willOpen));

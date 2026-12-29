@@ -279,6 +279,18 @@
       background: rgba(255, 255, 255, 0.18);
     }
 
+    .pass-input {
+      text-transform: none;
+      letter-spacing: 0.14em;
+    }
+
+    .pass-err {
+      min-height: 16px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #fca5a5;
+    }
+
     .room-presets {
       display: flex;
       flex-wrap: wrap;
@@ -493,6 +505,19 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=7"></script>
+  <div class="qr-modal hidden" id="passModal">
+    <div class="qr-modal-card">
+      <h2 style="margin:0; font-family:'Space Grotesk',sans-serif;">🔒 Yönetici Menüsü</h2>
+      <p style="margin:0; font-size:13px; color:rgba(226,242,255,0.8);">Devam etmek için şifreyi gir.</p>
+      <input type="password" class="room-input pass-input" id="adminPassInput" autocomplete="off" placeholder="••••••••" />
+      <div class="pass-err" id="adminPassErr"></div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="glass-pill" id="passModalCancel">Vazgeç</button>
+        <button type="button" class="glass-pill" id="passModalSubmit" style="background:#10b981; color:#041c18; border-color:#a7f3d0;">✓ Aç</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/tahta.js?v=8"></script>
 </body>
 </html>
