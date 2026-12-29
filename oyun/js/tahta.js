@@ -1,9 +1,10 @@
 /**
- * Bulut Kafesi — Tahtaya Özel 2.5D Canlı Gökyüzü Yıldız Haritası
+ * Bulut Kafesi — Tahtaya Özel Majestik 16:9 Canlı Gökyüzü Yıldız Haritası
  *
- * - 0 m (Zemin Kafe Tepesi) -> 28.000 m (Stratosferin Eşiği & Aurora) tek dikey 2.5D panoramada!
- * - Her aktif oyuncu seçtiği renkte parlayan 4 köşeli yıldız, isim etiketi, irtifa ve ★ puanıyla
- *   canlı olarak gökyüzünde yükselir; bölüm atladığında yıldız tozu kuyruğu & parıltı patlaması çıkarır!
+ * - 0 m (Zemin Kafe Tepesi) -> 28.000 m (Stratosfer Eşiği & Aurora) tek panoramik 16:9 şaheser arka plan!
+ * - Nano Banana ile üretilmiş yüksek detaylı yerden göğe panorama + hacimsel hareketli bulut katmanları,
+ *   güneş ışınları (god-rays), yaşayan aurora perdeleri, kayan yıldızlar, süzülen fenerler ve
+ *   sinematik parlayan öğrenci yıldızlarıyla projeksiyon/akıllı tahta için tasarlandı.
  */
 
 import {
@@ -12,8 +13,8 @@ import {
   getRoomFromUrl,
   getJoinUrl,
   sanitizeRoomCode,
-} from './realtime.js?v=5';
-import { renderQrToCanvas } from './qr.js?v=5';
+} from './realtime.js?v=6';
+import { renderQrToCanvas } from './qr.js?v=6';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },
@@ -21,12 +22,48 @@ const ALT_BANDS = [
   { alt: 0.30, label: '3.400 m', name: 'Altın Bulutlar' },
   { alt: 0.50, label: '7.200 m', name: 'Bulut Denizi' },
   { alt: 0.64, label: '11.500 m', name: 'Asenkron Kule' },
-  { alt: 0.78, label: '17.500 m', name: 'Fırtına Stratosferi' },
-  { alt: 1.00, label: '28.000 m', name: 'Stratosfer Eşiği' },
+  { alt: 0.78, label: '17.500 m', name: 'Stratosfer' },
+  { alt: 1.00, label: '28.000 m', name: 'Uzay Eşiği' },
 ];
+
+// Altitude color palettes for tinting volumetric Nano Banana cloud sprites
+const CLOUD_PALETTES = {
+  golden: {
+    // Low sunlit golden-hour cumulus (0m - 3.400m)
+    shadow: [204, 134, 114],
+    mid: [248, 212, 174],
+    light: [255, 250, 232],
+    gamma: 0.74,
+  },
+  twilight: {
+    // Mid rose-gold & lavender cloud sea (3.400m - 11.500m)
+    shadow: [104, 82, 142],
+    mid: [228, 162, 152],
+    light: [255, 232, 214],
+    gamma: 0.78,
+  },
+  stratosphere: {
+    // High silver-cyan wispy cirrus near atmospheric rim (11.500m - 22.000m)
+    shadow: [58, 96, 156],
+    mid: [148, 198, 238],
+    light: [232, 246, 255],
+    gamma: 0.88,
+  },
+  mist: {
+    // Soft luminous sunlit valley mist
+    shadow: [218, 186, 152],
+    mid: [250, 234, 206],
+    light: [255, 252, 242],
+    gamma: 0.92,
+  },
+};
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (edge0, edge1, x) => {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 function hashStr(s) {
   let h = 2166136261;
@@ -57,17 +94,37 @@ class LiveSkyBoard {
     this.demoPlayers = [];
     this.demoTickTimer = null;
 
-    // Smooth animated visual actors keyed by playerId
+    // Visual assets
+    this.bgImage = null;
+    this.bgReady = false;
+    this.bgFade = 0;
+    this.cloudSprites = null; // { golden: [...], twilight: [...], stratosphere: [...], mist: [...] }
+
+    // Smooth animated actors & majestic atmospheric particles
     this.actors = new Map();
     this.bursts = [];
+    this.shockwaves = [];
     this.clouds = [];
     this.starsBg = [];
-    this.windRibbons = [];
+    this.shootingStars = [];
+    this.nextMeteorIn = 3.2;
+    this.motes = [];
     this.lanterns = [];
-    this.grainPattern = null;
-    this.moonCanvas = null;
+    this.birds = [];
+    this.godRays = [];
+    this.auroraCurtains = [];
+
+    // Subtle interactive pointer parallax (zero-cost when idle)
+    this.ptrX = 0;
+    this.ptrY = 0;
+    this.curPtrX = 0;
+    this.curPtrY = 0;
+
+    // Current rendered background rect (pixel-locked anchor for sun/moon/cafe effects)
+    this.bgRect = { x: 0, y: 0, w: 1, h: 1 };
 
     this._initScenery();
+    this._loadVisualAssets();
     this._bindUi();
     this.resize();
     this._refreshQr();
@@ -75,99 +132,246 @@ class LiveSkyBoard {
     this._startLoop();
   }
 
-  _initScenery() {
-    // Subtle watercolor grain tile
-    const gc = document.createElement('canvas');
-    gc.width = 140;
-    gc.height = 140;
-    const gg = gc.getContext('2d');
-    const img = gg.createImageData(140, 140);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = 120 + Math.floor((Math.random() - 0.5) * 56);
-      img.data[i] = v + 5;
-      img.data[i + 1] = v + 2;
-      img.data[i + 2] = v - 4;
-      img.data[i + 3] = 14;
-    }
-    gg.putImageData(img, 0, 0);
-    this.grainPattern = this.ctx.createPattern(gc, 'repeat');
+  _loadVisualAssets() {
+    // 1. Primary 16:9 Majestic Ground-to-Sky Panorama
+    const bg = new Image();
+    bg.decoding = 'async';
+    bg.onload = () => {
+      this.bgImage = bg;
+      this.bgReady = true;
+    };
+    bg.src = './assets/tahta-bg-16x9.jpg?v=7';
 
-    // Transparent crescent moon sprite
-    const mc = document.createElement('canvas');
-    mc.width = 96;
-    mc.height = 96;
-    const mg = mc.getContext('2d');
-    mg.fillStyle = '#f8fcff';
-    mg.beginPath();
-    mg.arc(48, 48, 34, 0, Math.PI * 2);
-    mg.fill();
-    mg.globalCompositeOperation = 'destination-out';
-    mg.beginPath();
-    mg.arc(35, 41, 30, 0, Math.PI * 2);
-    mg.fill();
-    this.moonCanvas = mc;
-
-    // Background stratosphere stars (top 45% of canvas)
-    for (let i = 0; i < 120; i++) {
-      this.starsBg.push({
-        x: Math.random(),
-        y: Math.random() * 0.48,
-        r: 0.6 + Math.pow(Math.random(), 2.2) * 1.8,
-        tw: 1.2 + Math.random() * 3,
-        ph: Math.random() * Math.PI * 2,
-      });
-    }
-
-    // Layered 2.5D clouds distributed across mid/lower altitude bands
-    for (let i = 0; i < 18; i++) {
-      const bandY = 0.24 + Math.random() * 0.60; // between storm deck and low cumulus
-      const lobes = [];
-      const n = 4 + Math.floor(Math.random() * 3);
-      for (let j = 0; j < n; j++) {
-        const f = j / (n - 1) - 0.5;
-        lobes.push({
-          ox: f * 1.25,
-          oy: -Math.cos(f * Math.PI * 0.85) * 0.26,
-          r: 0.34 + (1 - Math.abs(f) * 1.1) * 0.28,
-        });
+    // 2. Volumetric Painterly Cloud Sprite Sheet (2x2 grid on pure black)
+    const sheet = new Image();
+    sheet.decoding = 'async';
+    sheet.onload = () => {
+      try {
+        this.cloudSprites = this._extractTintedCloudSprites(sheet);
+      } catch (err) {
+        console.warn('Cloud sprite extraction skipped:', err);
       }
-      this.clouds.push({
-        x: Math.random() * 1.3 - 0.15,
-        y: bandY,
-        scale: 0.55 + Math.random() * 0.75,
-        speed: 0.005 + Math.random() * 0.014,
-        lobes,
+    };
+    sheet.src = './assets/cloud-sprites.jpg?v=7';
+  }
+
+  /**
+   * Slices the 2x2 Nano Banana cloud sprite sheet and pre-bakes alpha-extracted,
+   * altitude-tinted painterly sprites for ultra-smooth 60fps parallax rendering.
+   */
+  _extractTintedCloudSprites(sheet) {
+    const halfW = Math.floor(sheet.naturalWidth / 2);
+    const halfH = Math.floor(sheet.naturalHeight / 2);
+    // Downscale sprites slightly for silky performance & crisp softness
+    const targetW = Math.min(460, halfW);
+    const targetH = Math.round((targetW / halfW) * halfH);
+
+    const quadrants = [
+      { sx: 0, sy: 0, sw: halfW, sh: halfH },          // 0: Majestic billowy cumulus
+      { sx: halfW, sy: 0, sw: halfW, sh: halfH },      // 1: Feathery high cirrus wisps
+      { sx: 0, sy: halfH, sw: halfW, sh: halfH },      // 2: Layered floating cumulus cluster
+      { sx: halfW, sy: halfH, sw: halfW, sh: halfH },  // 3: Long sweeping mist ribbon
+    ];
+
+    // Read raw luminance maps once per quadrant
+    const rawMaps = quadrants.map((q) => {
+      const c = document.createElement('canvas');
+      c.width = targetW;
+      c.height = targetH;
+      const g = c.getContext('2d');
+      g.drawImage(sheet, q.sx, q.sy, q.sw, q.sh, 0, 0, targetW, targetH);
+      const data = g.getImageData(0, 0, targetW, targetH).data;
+      const lum = new Float32Array(targetW * targetH);
+      const pad = 12;
+
+      for (let y = 0; y < targetH; y++) {
+        const edgeY = Math.min(
+          smoothstep(0, pad, y),
+          smoothstep(0, pad, targetH - 1 - y)
+        );
+        for (let x = 0; x < targetW; x++) {
+          const edgeX = Math.min(
+            smoothstep(0, pad, x),
+            smoothstep(0, pad, targetW - 1 - x)
+          );
+          const idx = (y * targetW + x) * 4;
+          const l = (data[idx] * 0.3 + data[idx + 1] * 0.59 + data[idx + 2] * 0.11) / 255;
+          // Eliminate JPEG black-floor cleanly
+          const clean = clamp((l - 0.042) / 0.958, 0, 1);
+          lum[y * targetW + x] = clean * edgeX * edgeY;
+        }
+      }
+      return lum;
+    });
+
+    const result = {};
+    for (const [paletteName, pal] of Object.entries(CLOUD_PALETTES)) {
+      result[paletteName] = rawMaps.map((lum) => {
+        const c = document.createElement('canvas');
+        c.width = targetW;
+        c.height = targetH;
+        const g = c.getContext('2d');
+        const imgData = g.createImageData(targetW, targetH);
+        const out = imgData.data;
+
+        for (let i = 0; i < lum.length; i++) {
+          const v = lum[i];
+          if (v <= 0.002) continue;
+
+          // Smooth volumetric alpha & 3-stop painterly color ramp
+          const a = Math.pow(v, pal.gamma);
+          let r, gr, b;
+          if (v < 0.52) {
+            const t = v / 0.52;
+            r = lerp(pal.shadow[0], pal.mid[0], t);
+            gr = lerp(pal.shadow[1], pal.mid[1], t);
+            b = lerp(pal.shadow[2], pal.mid[2], t);
+          } else {
+            const t = (v - 0.52) / 0.48;
+            r = lerp(pal.mid[0], pal.light[0], t);
+            gr = lerp(pal.mid[1], pal.light[1], t);
+            b = lerp(pal.mid[2], pal.light[2], t);
+          }
+
+          const o = i * 4;
+          out[o] = r;
+          out[o + 1] = gr;
+          out[o + 2] = b;
+          out[o + 3] = Math.round(clamp(a, 0, 1) * 255);
+        }
+
+        g.putImageData(imgData, 0, 0);
+        return c;
       });
     }
 
-    // Drifting wind ribbons
-    for (let i = 0; i < 9; i++) {
-      this.windRibbons.push({
-        x: Math.random(),
-        y: 0.14 + Math.random() * 0.74,
-        len: 0.1 + Math.random() * 0.14,
-        amp: 6 + Math.random() * 12,
-        speed: 0.045 + Math.random() * 0.06,
+    return result;
+  }
+
+  _initScenery() {
+    // 1. Deep-space twinkling starfield strictly in the cosmic upper band
+    for (let i = 0; i < 150; i++) {
+      const x = Math.random();
+      const limbY = this._getAtmosphereLimbY(x);
+      const y = Math.random() * Math.max(0.06, limbY - 0.015);
+      const tintPick = Math.random();
+      const color =
+        tintPick < 0.18 ? '#bfe8ff' :
+        tintPick < 0.30 ? '#ffe7c2' :
+        tintPick < 0.38 ? '#e5c6ff' : '#ffffff';
+      this.starsBg.push({
+        x,
+        y,
+        r: 0.55 + Math.pow(Math.random(), 2.4) * 1.9,
+        tw: 1.1 + Math.random() * 2.8,
         ph: Math.random() * Math.PI * 2,
+        flare: Math.random() < 0.14,
+        color,
       });
     }
 
-    // Twilight lanterns floating in the mid-sky zone
-    for (let i = 0; i < 9; i++) {
+    // 2. Multi-depth volumetric parallax clouds (using Nano Banana cloud sprites!)
+    // Carefully distributed by altitude so the central corridor stays luminous & clear
+    const cloudConfigs = [
+      // High stratosphere feathery cirrus wisps (indices 1 & 3)
+      { x: 0.08, y: 0.27, kind: 1, palette: 'stratosphere', scale: 0.32, speed: 0.0052, alpha: 0.34, flip: false },
+      { x: 0.54, y: 0.24, kind: 3, palette: 'stratosphere', scale: 0.38, speed: 0.0042, alpha: 0.28, flip: true },
+      { x: 0.88, y: 0.31, kind: 1, palette: 'stratosphere', scale: 0.28, speed: 0.0061, alpha: 0.30, flip: true },
+
+      // Mid twilight rose-lavender cloud sea (indices 2, 3, 1)
+      { x: 0.18, y: 0.43, kind: 2, palette: 'twilight', scale: 0.34, speed: 0.0075, alpha: 0.46, flip: false },
+      { x: 0.68, y: 0.40, kind: 3, palette: 'twilight', scale: 0.42, speed: 0.0064, alpha: 0.36, flip: false },
+      { x: 0.42, y: 0.50, kind: 1, palette: 'twilight', scale: 0.36, speed: 0.0086, alpha: 0.30, flip: true },
+      { x: 0.94, y: 0.48, kind: 2, palette: 'twilight', scale: 0.38, speed: 0.0070, alpha: 0.44, flip: true },
+
+      // Lower golden-hour sunlit cumulus & drifting mist (indices 0, 2, 3)
+      { x: 0.04, y: 0.62, kind: 2, palette: 'golden', scale: 0.36, speed: 0.0096, alpha: 0.42, flip: false },
+      { x: 0.48, y: 0.67, kind: 3, palette: 'mist', scale: 0.48, speed: 0.0115, alpha: 0.28, flip: false },
+      { x: 0.80, y: 0.61, kind: 0, palette: 'golden', scale: 0.30, speed: 0.0082, alpha: 0.38, flip: true },
+      { x: 0.24, y: 0.77, kind: 3, palette: 'mist', scale: 0.44, speed: 0.0138, alpha: 0.24, flip: true },
+      { x: 0.72, y: 0.79, kind: 2, palette: 'golden', scale: 0.26, speed: 0.0108, alpha: 0.34, flip: false },
+      // Subtle foreground wide mist veil sweeping slowly across lower clouds
+      { x: 0.35, y: 0.84, kind: 3, palette: 'mist', scale: 0.58, speed: 0.0165, alpha: 0.19, flip: false },
+    ];
+    this.clouds = cloudConfigs.map((c, idx) => ({
+      ...c,
+      bobPhase: idx * 1.37,
+      bobAmp: 2.5 + (idx % 3) * 1.8,
+    }));
+
+    // 3. Volumetric Golden God-Rays emanating directly from the painted sunrise (0.27, 0.76)
+    const rayAngles = [-1.22, -1.04, -0.88, -0.72, -0.54, -0.36, -0.18];
+    this.godRays = rayAngles.map((ang, i) => ({
+      angle: ang,
+      spread: 0.065 + (i % 3) * 0.028,
+      length: 0.42 + (i % 2) * 0.14,
+      speed: 0.35 + i * 0.07,
+      phase: i * 1.15,
+      strength: 0.085 + (i % 3) * 0.028,
+    }));
+
+    // 4. Shimmering Aurora Borealis Ribbons synced with the upper sky painting
+    this.auroraCurtains = [
+      { xStart: 0.24, xEnd: 0.98, yBase: 0.145, height: 0.17, rgb1: [58, 245, 204], rgb2: [120, 214, 255], alpha: 0.16, spd: 0.44, freq: 5.8, ph: 0.4 },
+      { xStart: 0.36, xEnd: 0.94, yBase: 0.120, height: 0.15, rgb1: [188, 114, 255], rgb2: [96, 240, 216], alpha: 0.13, spd: -0.32, freq: 4.8, ph: 2.1 },
+      { xStart: 0.02, xEnd: 0.62, yBase: 0.160, height: 0.12, rgb1: [72, 224, 216], rgb2: [134, 172, 255], alpha: 0.08, spd: 0.26, freq: 4.2, ph: 4.3 },
+    ];
+
+    // 5. Floating luminous atmospheric motes (sunlit pollen below, stardust above)
+    for (let i = 0; i < 62; i++) {
+      this.motes.push({
+        x: Math.random(),
+        y: Math.random(),
+        vx: (Math.random() - 0.35) * 0.008,
+        vy: -(0.004 + Math.random() * 0.011),
+        r: 1.0 + Math.random() * 2.2,
+        ph: Math.random() * Math.PI * 2,
+        tw: 1.6 + Math.random() * 2.6,
+      });
+    }
+
+    // 6. Warm floating twilight sky lanterns gently ascending from the hilltop cafe & valley
+    for (let i = 0; i < 11; i++) {
       this.lanterns.push({
-        x: 0.08 + Math.random() * 0.84,
-        y: 0.36 + Math.random() * 0.32,
-        speed: 0.004 + Math.random() * 0.007,
+        x: 0.14 + Math.random() * 0.72,
+        y: 0.42 + Math.random() * 0.46,
+        speed: 0.005 + Math.random() * 0.008,
         sway: Math.random() * Math.PI * 2,
-        r: 4 + Math.random() * 3.5,
+        r: 2.8 + Math.random() * 2.6,
+      });
+    }
+
+    // 7. Distant sunlit soaring birds gliding gracefully above the meadow valley
+    for (let i = 0; i < 5; i++) {
+      this.birds.push({
+        x: Math.random(),
+        y: 0.64 + Math.random() * 0.14,
+        speed: 0.012 + Math.random() * 0.010,
+        size: 3.5 + Math.random() * 2.5,
+        flapPhase: Math.random() * Math.PI * 2,
+        flapSpeed: 4.5 + Math.random() * 2.5,
       });
     }
   }
 
+  /**
+   * Approximate normalized Y of the curved atmospheric horizon limb in tahta-bg-16x9.jpg
+   */
+  _getAtmosphereLimbY(nx) {
+    const dx = nx - 0.5;
+    return 0.220 + dx * dx * 0.54;
+  }
+
   _bindUi() {
     window.addEventListener('resize', () => this.resize(), { passive: true });
+    window.addEventListener('pointermove', (e) => {
+      if (this.w > 0 && this.h > 0) {
+        this.ptrX = (e.clientX / this.w - 0.5) * 2;
+        this.ptrY = (e.clientY / this.h - 0.5) * 2;
+      }
+    }, { passive: true });
 
-    // In-page Room Switcher Modal (works inside iframes, fullscreen, and mobile — never uses blocked window.prompt!)
+    // In-page Room Switcher Modal
     const roomModal = document.getElementById('roomModal');
     const roomInput = document.getElementById('roomCodeInput');
     const applyRoom = (raw) => {
@@ -277,7 +481,6 @@ class LiveSkyBoard {
         dot.classList.toggle('error', st === 'error');
       },
       onPlayers: (players) => {
-        // Filter out any kicked/stale/legacy-cached players so they NEVER pop back!
         const filtered = players.filter((p) => {
           const hasJoinedAt = Boolean(p.joinedAt);
           const sessionTs = hasJoinedAt ? p.joinedAt : (p.ts || 0);
@@ -407,17 +610,16 @@ class LiveSkyBoard {
   }
 
   _altToY(normAlt) {
-    // Map altitude 0.0 -> bottom 87% of viewport, 1.0 -> top 13% of viewport
-    return lerp(this.h * 0.87, this.h * 0.13, clamp(normAlt, 0, 1));
+    // Map altitude 0.0 -> 86% (just above hilltop cafe meadow), 1.0 -> 12% (aurora space crown)
+    return lerp(this.h * 0.86, this.h * 0.12, clamp(normAlt, 0, 1));
   }
 
   _getSafeStarBounds() {
-    const leftMin = Math.min(this.w * 0.22, 132);
+    const leftMin = Math.min(this.w * 0.20, 148);
     let rightMax = this.w - 86;
     const podium = document.getElementById('podiumPanel');
     if (podium && !podium.classList.contains('hidden')) {
       const rect = podium.getBoundingClientRect();
-      // Keep generous horizontal clearance so neither the star aura nor its name pill ever sits under the leaderboard!
       if (rect.width > 0) {
         rightMax = Math.min(rightMax, rect.left - 88);
       }
@@ -437,11 +639,9 @@ class LiveSkyBoard {
     const players = this._getVisiblePlayers();
     const seen = new Set();
 
-    // Update count & empty state banner
     document.getElementById('playerCountPill').textContent = `${players.length} Kurye`;
     document.getElementById('emptyBanner').classList.toggle('hidden', players.length > 0);
 
-    // Spread players horizontally in deterministic pleasing golden-ratio slots strictly inside safe non-podium zone
     players.forEach((p) => {
       seen.add(p.id);
       const h = hashStr(p.id);
@@ -460,9 +660,9 @@ class LiveSkyBoard {
           targetAlt: p.alt,
           phase: (h % 628) / 100,
           trail: [],
-          pulse: 1,
+          pulse: 1.1,
         });
-        this._spawnStarBurst(x0, y0, p.color, 18);
+        this._spawnCelestialBurst(x0, y0, p.color, 22, false);
       } else {
         const climbed = p.alt > existing.targetAlt + 0.02 || p.stars > existing.stars;
         const justFinished = p.done && !existing.done;
@@ -473,15 +673,14 @@ class LiveSkyBoard {
         existing.stars = p.stars;
         existing.done = p.done;
         if (climbed || justFinished) {
-          existing.pulse = 1.4;
+          existing.pulse = justFinished ? 1.8 : 1.35;
           const sx = existing.drawX ?? this._slotToSafeX(existing.slotFrac);
           const sy = this._altToY(existing.curAlt);
-          this._spawnStarBurst(sx, sy, p.color, justFinished ? 36 : 16);
+          this._spawnCelestialBurst(sx, sy, p.color, justFinished ? 44 : 20, justFinished);
         }
       }
     });
 
-    // Remove disconnected players cleanly
     for (const id of Array.from(this.actors.keys())) {
       if (!seen.has(id)) this.actors.delete(id);
     }
@@ -527,21 +726,62 @@ class LiveSkyBoard {
     return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  _spawnStarBurst(x, y, color, count = 18) {
+  _spawnCelestialBurst(x, y, color, count = 20, grand = false) {
+    // Expanding celestial light ring
+    this.shockwaves.push({
+      x,
+      y,
+      color,
+      r: 8,
+      maxR: grand ? 120 : 68,
+      life: 1,
+      speed: grand ? 1.05 : 1.45,
+    });
+    if (grand) {
+      this.shockwaves.push({
+        x,
+        y,
+        color: '#fff6d6',
+        r: 4,
+        maxR: 165,
+        life: 1,
+        speed: 0.78,
+      });
+    }
+
+    // Sparkling radial stardust shards
     for (let i = 0; i < count; i++) {
-      const a = (Math.PI * 2 * i) / count + Math.random() * 0.3;
-      const spd = 45 + Math.random() * 120;
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.28;
+      const spd = (grand ? 75 : 48) + Math.random() * (grand ? 155 : 110);
       this.bursts.push({
         x,
         y,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        r: 2 + Math.random() * 3.5,
-        color: i % 3 === 0 ? '#ffffff' : color,
-        life: 0.7 + Math.random() * 0.5,
-        maxLife: 1.2,
+        vy: Math.sin(a) * spd - (grand ? 18 : 6),
+        r: 1.6 + Math.random() * 3.0,
+        color: i % 3 === 0 ? '#ffffff' : i % 5 === 0 ? '#ffe7a3' : color,
+        life: 0.75 + Math.random() * 0.65,
+        maxLife: 1.4,
+        spark: i % 2 === 0,
       });
     }
+  }
+
+  _spawnShootingStar() {
+    const startX = 0.08 + Math.random() * 0.68;
+    const startY = 0.02 + Math.random() * 0.13;
+    const ang = 0.26 + Math.random() * 0.26; // graceful downward-right streak
+    const spd = 0.34 + Math.random() * 0.22;
+    this.shootingStars.push({
+      x: startX,
+      y: startY,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd * 0.58,
+      len: 0.08 + Math.random() * 0.07,
+      life: 1.0,
+      decay: 1.15 + Math.random() * 0.5,
+      color: Math.random() < 0.35 ? '#a5f3fc' : '#ffffff',
+    });
   }
 
   resize() {
@@ -566,50 +806,102 @@ class LiveSkyBoard {
 
   _update(dt) {
     this.time += dt;
+    if (this.bgReady && this.bgFade < 1) {
+      this.bgFade = Math.min(1, this.bgFade + dt * 2.2);
+    }
 
+    // Silky smooth pointer drift damping
+    this.curPtrX = lerp(this.curPtrX, this.ptrX, Math.min(1, dt * 2.2));
+    this.curPtrY = lerp(this.curPtrY, this.ptrY, Math.min(1, dt * 2.2));
+
+    // Drift volumetric clouds across the 16:9 sky
     for (const c of this.clouds) {
       c.x += c.speed * dt;
-      if (c.x > 1.28) c.x = -0.28;
+      if (c.x > 1.32) c.x = -0.32;
     }
 
-    for (const r of this.windRibbons) {
-      r.x += r.speed * dt;
-      if (r.x > 1.2) r.x = -0.2;
+    // Periodic majestic shooting stars in the upper cosmos
+    this.nextMeteorIn -= dt;
+    if (this.nextMeteorIn <= 0) {
+      this._spawnShootingStar();
+      this.nextMeteorIn = 4.2 + Math.random() * 6.5;
+    }
+    for (let i = this.shootingStars.length - 1; i >= 0; i--) {
+      const m = this.shootingStars[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.life -= m.decay * dt;
+      if (m.life <= 0) this.shootingStars.splice(i, 1);
     }
 
+    // Floating atmospheric motes
+    for (const m of this.motes) {
+      m.x += (m.vx + Math.sin(this.time * 0.6 + m.ph) * 0.0025) * dt;
+      m.y += m.vy * dt;
+      if (m.y < -0.02) {
+        m.y = 1.02;
+        m.x = Math.random();
+      }
+      if (m.x > 1.03) m.x = -0.03;
+      if (m.x < -0.03) m.x = 1.03;
+    }
+
+    // Rising twilight lanterns
     for (const l of this.lanterns) {
       l.y -= l.speed * dt;
-      if (l.y < 0.30) {
-        l.y = 0.68;
-        l.x = 0.08 + Math.random() * 0.84;
+      if (l.y < 0.34) {
+        l.y = 0.90 + Math.random() * 0.06;
+        l.x = 0.16 + Math.random() * 0.68;
       }
     }
 
+    // Distant soaring valley birds
+    for (const b of this.birds) {
+      b.x += b.speed * dt;
+      if (b.x > 1.12) {
+        b.x = -0.12;
+        b.y = 0.62 + Math.random() * 0.16;
+      }
+    }
+
+    // Live student star actors
     const { leftMin, rightMax } = this._getSafeStarBounds();
     for (const actor of this.actors.values()) {
       const diff = actor.targetAlt - actor.curAlt;
       actor.curAlt += diff * Math.min(1, dt * 2.6);
-      actor.pulse = Math.max(0, actor.pulse - dt * 1.4);
+      actor.pulse = Math.max(0, actor.pulse - dt * 1.25);
 
       const baseTargetX = lerp(leftMin, rightMax, clamp(actor.slotFrac ?? 0.5, 0, 1));
-      const desiredX = clamp(baseTargetX + Math.sin(this.time * 0.9 + actor.phase) * 12, leftMin, rightMax);
+      const desiredX = clamp(baseTargetX + Math.sin(this.time * 0.85 + actor.phase) * 11, leftMin, rightMax);
       const x = actor.drawX === undefined ? desiredX : lerp(actor.drawX, desiredX, Math.min(1, dt * 5));
-      const y = this._altToY(actor.curAlt) + Math.cos(this.time * 1.3 + actor.phase) * 5;
+      const y = this._altToY(actor.curAlt) + Math.cos(this.time * 1.25 + actor.phase) * 4.5;
       actor.drawX = x;
       actor.drawY = y;
 
       if (Math.abs(diff) > 0.004 || actor.trail.length > 0) {
         if (Math.abs(diff) > 0.004) {
           actor.trail.push({ x, y, life: 1 });
-          if (actor.trail.length > 24) actor.trail.shift();
+          if (actor.trail.length > 28) actor.trail.shift();
         }
         for (let i = actor.trail.length - 1; i >= 0; i--) {
-          actor.trail[i].life -= dt * 2.2;
+          actor.trail[i].life -= dt * 1.9;
           if (actor.trail[i].life <= 0) actor.trail.splice(i, 1);
         }
       }
     }
 
+    // Shockwave rings
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt * sw.speed;
+      if (sw.life <= 0) {
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      sw.r = lerp(sw.maxR, 8, sw.life * sw.life);
+    }
+
+    // Burst sparks
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];
       b.life -= dt;
@@ -619,9 +911,42 @@ class LiveSkyBoard {
       }
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      b.vx *= Math.pow(0.22, dt);
-      b.vy *= Math.pow(0.22, dt);
+      b.vx *= Math.pow(0.24, dt);
+      b.vy *= Math.pow(0.24, dt);
     }
+  }
+
+  /**
+   * Computes exact 16:9 cover rectangle with silky subtle cinematic breathing
+   */
+  _computeBgRect() {
+    const w = this.w;
+    const h = this.h;
+    const imgW = this.bgImage ? this.bgImage.naturalWidth : 16;
+    const imgH = this.bgImage ? this.bgImage.naturalHeight : 9;
+
+    // Gentle cinematic camera breathing (1.022 .. 1.036) so edges never expose gaps
+    const breath = 1.026 + Math.sin(this.time * 0.16) * 0.008;
+    const baseScale = Math.max(w / imgW, h / imgH) * breath;
+    const drawW = imgW * baseScale;
+    const drawH = imgH * baseScale;
+
+    const maxOffX = Math.max(0, (drawW - w) * 0.42);
+    const maxOffY = Math.max(0, (drawH - h) * 0.42);
+    const driftX = Math.sin(this.time * 0.11) * Math.min(6, maxOffX * 0.4) - this.curPtrX * Math.min(10, maxOffX);
+    const driftY = Math.cos(this.time * 0.09) * Math.min(4, maxOffY * 0.4) - this.curPtrY * Math.min(6, maxOffY);
+
+    const x = (w - drawW) / 2 + driftX;
+    const y = (h - drawH) / 2 + driftY;
+    this.bgRect = { x, y, w: drawW, h: drawH };
+    return this.bgRect;
+  }
+
+  _bgPoint(nx, ny) {
+    return {
+      x: this.bgRect.x + nx * this.bgRect.w,
+      y: this.bgRect.y + ny * this.bgRect.h,
+    };
   }
 
   _render() {
@@ -629,215 +954,378 @@ class LiveSkyBoard {
     const w = this.w;
     const h = this.h;
 
-    // 1. Continuous 7-Biome Panoramic Vertical Sky Gradient (28km Space Edge -> 0m Sunlit Meadow)
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0.00, '#070e2e'); // 28.000 m Edge of Space
-    sky.addColorStop(0.16, '#14275c'); // 17.500 m Storm Stratosphere
-    sky.addColorStop(0.32, '#2d3b7d'); // 11.500 m Upper Twilight
-    sky.addColorStop(0.48, '#7e4d88'); //  7.200 m Cloud Sea Twilight
-    sky.addColorStop(0.64, '#e39988'); //  3.400 m Golden Hour
-    sky.addColorStop(0.78, '#7ec2eb'); //  1.400 m Breeze Valley
-    sky.addColorStop(0.90, '#c8e8f8'); //    0 m Horizon glow
-    sky.addColorStop(1.00, '#9bd684'); // Meadow base
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-
-    // 2. Stratosphere Twinkling Stars & Pastel Aurora Curtains (Top Band)
-    this._drawStarsAndAurora(ctx, w, h);
-
-    // 3. Crescent Moon (Upper Right) & Warm Golden Sun (Lower Mid-Right)
-    if (this.moonCanvas) {
-      const ms = Math.min(w, h) * 0.085;
-      ctx.drawImage(this.moonCanvas, w * 0.87 - ms / 2, h * 0.11 - ms / 2, ms, ms);
+    // 0. Deep fallback sky gradient (shown briefly while 16:9 painting loads)
+    if (!this.bgReady || this.bgFade < 1) {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0.00, '#050b1f');
+      sky.addColorStop(0.24, '#132856');
+      sky.addColorStop(0.50, '#72527c');
+      sky.addColorStop(0.75, '#6cb4db');
+      sky.addColorStop(1.00, '#5a8e4c');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
     }
 
-    const sunX = w * 0.84;
-    const sunY = h * 0.66;
-    const sunGlow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, Math.min(w, h) * 0.24);
-    sunGlow.addColorStop(0, 'rgba(255, 245, 205, 0.72)');
-    sunGlow.addColorStop(0.4, 'rgba(255, 208, 138, 0.22)');
-    sunGlow.addColorStop(1, 'rgba(255, 180, 120, 0)');
-    ctx.fillStyle = sunGlow;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, Math.min(w, h) * 0.24, 0, Math.PI * 2);
-    ctx.fill();
+    // 1. Majestic 16:9 Ground-to-Sky Panoramic Matte Painting
+    const rect = this._computeBgRect();
+    if (this.bgReady && this.bgImage) {
+      ctx.save();
+      ctx.globalAlpha = this.bgFade;
+      ctx.drawImage(this.bgImage, rect.x, rect.y, rect.w, rect.h);
+      ctx.restore();
+    }
 
-    // 4. Sculpted 2.5D Clouds Tinted By Their Altitude!
-    this._drawClouds(ctx, w, h);
+    // 2. Cosmic Deep-Space Twinkling Stars, Lunar Halo & Shooting Meteors (Upper Band)
+    this._drawCosmicLayer(ctx);
 
-    // 5. Mid-Sky Twilight Lanterns & Calligraphic Wind Ribbons
-    this._drawLanternsAndWind(ctx, w, h);
+    // 3. Living Shimmering Aurora Borealis Curtains (Top Stratosphere Crown)
+    this._drawAuroraCurtains(ctx);
 
-    // 6. Ground Rolling Sunlit Hills + Cypress Trees + Windmill at 0 m!
-    this._drawGroundHills(ctx, w, h);
+    // 4. Atmospheric Limb Luminescence + Dynamic Volumetric Golden God-Rays (Sunrise Anchor)
+    this._drawSunbeamsAndAtmosphere(ctx);
 
-    // 7. Subtle Left-Margin Altitude Elevation Rulers (0 m -> 28.000 m)
+    // 5. Multi-Depth Moving Volumetric Painterly Clouds (Nano Banana Sprites!)
+    this._drawVolumetricClouds(ctx);
+
+    // 6. Living World Details: Hilltop Cafe Hearth Glow, Distant Birds, Twilight Lanterns & Luminous Motes
+    this._drawLivingDetails(ctx);
+
+    // 7. Subtle Cinematic Vignette Framing (enhances projector depth & HUD contrast)
+    this._drawCinematicVignette(ctx, w, h);
+
+    // 8. Crisp Glass-Backed Left-Margin Altitude Elevation Rulers (0 m -> 28.000 m)
     this._drawAltitudeScale(ctx, w, h);
 
-    // 8. Watercolor Grain Warmth
-    if (this.grainPattern) {
-      ctx.save();
-      ctx.globalAlpha = 0.28;
-      ctx.fillStyle = this.grainPattern;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
-
-    // 9. ALL LIVE STUDENTS AS RADIANT COLORED GLOWING STARS!
+    // 9. ALL LIVE STUDENTS AS RADIANT CELESTIAL BEACON STARS!
     this._drawPlayerStars(ctx);
 
-    // 10. Celebration Sparkle Bursts
-    this._drawBursts(ctx);
+    // 10. Celestial Shockwaves & Sparkle Bursts
+    this._drawShockwavesAndBursts(ctx);
   }
 
-  _drawStarsAndAurora(ctx, w, h) {
+  _drawCosmicLayer(ctx) {
     ctx.save();
+
+    // Subtle breathing halo anchored right on the painted crescent moon (0.616, 0.100)
+    const moon = this._bgPoint(0.616, 0.100);
+    const moonPulse = 0.85 + 0.15 * Math.sin(this.time * 0.9);
+    const moonR = Math.min(this.bgRect.w, this.bgRect.h) * 0.11;
+    ctx.globalCompositeOperation = 'screen';
+    const mg = ctx.createRadialGradient(moon.x, moon.y, 4, moon.x, moon.y, moonR);
+    mg.addColorStop(0, `rgba(224, 244, 255, ${0.26 * moonPulse})`);
+    mg.addColorStop(0.45, `rgba(148, 206, 255, ${0.10 * moonPulse})`);
+    mg.addColorStop(1, 'rgba(120, 180, 255, 0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(moon.x, moon.y, moonR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twinkling pinpoint cosmic stars
     for (const s of this.starsBg) {
-      const fade = 1 - clamp((s.y - 0.26) / 0.22, 0, 1);
-      const a = (0.4 + 0.6 * Math.sin(this.time * s.tw + s.ph)) * fade;
-      if (a <= 0.03) continue;
-      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      const p = this._bgPoint(s.x, s.y);
+      const a = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(this.time * s.tw + s.ph), 1.6);
+      ctx.globalAlpha = a * 0.92;
+      ctx.fillStyle = s.color;
       ctx.beginPath();
-      ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Occasional delicate 4-point sparkle cross on brighter stars
+      if (s.flare && a > 0.72) {
+        const fl = s.r * 4.4 * a;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.moveTo(p.x - fl, p.y);
+        ctx.lineTo(p.x + fl, p.y);
+        ctx.moveTo(p.x, p.y - fl);
+        ctx.lineTo(p.x, p.y + fl);
+        ctx.stroke();
+      }
+    }
+
+    // Graceful shooting stars / meteors streaking through the stratosphere
+    for (const m of this.shootingStars) {
+      const head = this._bgPoint(m.x, m.y);
+      const tail = this._bgPoint(m.x - m.vx * m.len * 2.2, m.y - m.vy * m.len * 2.2);
+      const alpha = Math.sin(clamp(m.life, 0, 1) * Math.PI);
+      const grad = ctx.createLinearGradient(head.x, head.y, tail.x, tail.y);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${0.95 * alpha})`);
+      grad.addColorStop(0.28, m.color === '#a5f3fc' ? `rgba(165, 243, 252, ${0.55 * alpha})` : `rgba(220, 238, 255, ${0.55 * alpha})`);
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(head.x, head.y);
+      ctx.lineTo(tail.x, tail.y);
+      ctx.stroke();
+
+      // Tiny blazing meteor head
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Flowing Aurora Ribbons near top (28.000 m)
-    ctx.globalCompositeOperation = 'screen';
-    const bands = [
-      { y: h * 0.14, col: 'rgba(94, 245, 212, 0.20)', spd: 0.42, amp: 20 },
-      { y: h * 0.20, col: 'rgba(192, 132, 252, 0.15)', spd: -0.32, amp: 24 },
-    ];
-    for (let b = 0; b < bands.length; b++) {
-      const band = bands[b];
-      ctx.beginPath();
-      for (let i = 0; i <= 24; i++) {
-        const fx = i / 24;
-        const x = fx * w;
-        const y = band.y + Math.sin(fx * 5 + this.time * band.spd + b * 2) * band.amp;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.lineTo(w, band.y - 80);
-      ctx.lineTo(0, band.y - 80);
-      ctx.closePath();
-      const grad = ctx.createLinearGradient(0, band.y + 18, 0, band.y - 80);
-      grad.addColorStop(0, band.col);
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.fill();
-    }
     ctx.restore();
   }
 
-  _drawClouds(ctx, w, h) {
+  _drawAuroraCurtains(ctx) {
     ctx.save();
-    for (const c of this.clouds) {
-      const px = c.x * w;
-      const py = c.y * h;
-      const baseR = Math.min(w, h) * 0.052 * c.scale;
+    ctx.globalCompositeOperation = 'screen';
 
-      // Altitude-matched cloud color
-      let topCol = 'rgba(255, 252, 246, 0.72)';
-      let botCol = 'rgba(176, 200, 228, 0.50)';
-      if (c.y < 0.36) {
-        topCol = 'rgba(148, 180, 218, 0.42)';
-        botCol = 'rgba(34, 48, 86, 0.44)';
-      } else if (c.y < 0.56) {
-        topCol = 'rgba(255, 196, 178, 0.55)';
-        botCol = 'rgba(92, 68, 128, 0.48)';
-      } else if (c.y < 0.72) {
-        topCol = 'rgba(255, 238, 204, 0.74)';
-        botCol = 'rgba(218, 162, 146, 0.54)';
+    for (let idx = 0; idx < this.auroraCurtains.length; idx++) {
+      const c = this.auroraCurtains[idx];
+      const steps = 42;
+      const x0 = this.bgRect.x + c.xStart * this.bgRect.w;
+      const x1 = this.bgRect.x + c.xEnd * this.bgRect.w;
+      const spanW = x1 - x0;
+      const colW = (spanW / steps) * 2.6;
+      const baseY = this.bgRect.y + c.yBase * this.bgRect.h;
+      const curH = c.height * this.bgRect.h;
+
+      // Render as soft overlapping feathered vertical aurora silk ribbons
+      // (opacity fades smoothly to 0 at both horizontal ends -> zero vertical edge seams!)
+      for (let i = 1; i < steps; i++) {
+        const f = i / steps;
+        const env = Math.pow(Math.sin(f * Math.PI), 1.85);
+        if (env < 0.015) continue;
+
+        const x = lerp(x0, x1, f);
+        const wave =
+          Math.sin(f * c.freq + this.time * c.spd + c.ph) * 16 +
+          Math.cos(f * (c.freq * 1.65) - this.time * (c.spd * 0.72) + idx) * 8;
+        const shimmer = 0.62 + 0.38 * Math.sin(this.time * 1.25 + i * 0.55 + idx * 2.1);
+        const yBot = baseY + wave * env;
+        const pillarH = curH * (0.45 + 0.55 * env) * (0.82 + 0.18 * shimmer);
+        const a1 = c.alpha * env * shimmer;
+        const a2 = a1 * 0.48;
+
+        const grad = ctx.createLinearGradient(x, yBot + 10, x, yBot - pillarH);
+        grad.addColorStop(0.0, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, 0)`);
+        grad.addColorStop(0.24, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, ${a1})`);
+        grad.addColorStop(0.64, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, ${a2})`);
+        grad.addColorStop(1.0, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, 0)`);
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(x, yBot - pillarH * 0.45, colW * 0.55, pillarH * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Delicate luminous vertical aurora filament
+        if (i % 2 === 0 && env > 0.18) {
+          const sg = ctx.createLinearGradient(x, yBot, x, yBot - pillarH * 0.92);
+          sg.addColorStop(0, 'rgba(130, 255, 224, 0)');
+          sg.addColorStop(0.28, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, ${0.18 * env * shimmer})`);
+          sg.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          ctx.strokeStyle = sg;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x, yBot);
+          ctx.lineTo(x, yBot - pillarH * 0.92);
+          ctx.stroke();
+        }
       }
+    }
+
+    ctx.restore();
+  }
+
+  _drawSunbeamsAndAtmosphere(ctx) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    // 1. Subtle luminous pulse along Earth's curved blue atmospheric horizon limb
+    const limbCenter = this._bgPoint(0.5, 0.215);
+    const limbPulse = 0.78 + 0.22 * Math.sin(this.time * 0.55);
+    const limbGrad = ctx.createRadialGradient(
+      limbCenter.x,
+      limbCenter.y + this.bgRect.h * 0.68,
+      this.bgRect.h * 0.62,
+      limbCenter.x,
+      limbCenter.y + this.bgRect.h * 0.68,
+      this.bgRect.h * 0.74
+    );
+    limbGrad.addColorStop(0.0, 'rgba(120, 210, 255, 0)');
+    limbGrad.addColorStop(0.52, `rgba(135, 218, 255, ${0.13 * limbPulse})`);
+    limbGrad.addColorStop(0.72, `rgba(190, 238, 255, ${0.08 * limbPulse})`);
+    limbGrad.addColorStop(1.0, 'rgba(120, 210, 255, 0)');
+    ctx.fillStyle = limbGrad;
+    ctx.fillRect(0, 0, this.w, this.h * 0.44);
+
+    // 2. Dynamic Golden Crepuscular God-Rays radiating from painted sun at (0.326, 0.755)
+    const sun = this._bgPoint(0.326, 0.755);
+    const diag = Math.hypot(this.bgRect.w, this.bgRect.h);
+
+    // Warm breathing solar core halo
+    const sunPulse = 0.88 + 0.12 * Math.sin(this.time * 0.75);
+    const sunHalo = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, diag * 0.24);
+    sunHalo.addColorStop(0.0, `rgba(255, 250, 224, ${0.34 * sunPulse})`);
+    sunHalo.addColorStop(0.32, `rgba(255, 216, 146, ${0.16 * sunPulse})`);
+    sunHalo.addColorStop(0.70, `rgba(255, 186, 120, ${0.04 * sunPulse})`);
+    sunHalo.addColorStop(1.0, 'rgba(255, 180, 110, 0)');
+    ctx.fillStyle = sunHalo;
+    ctx.beginPath();
+    ctx.arc(sun.x, sun.y, diag * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sweeping crepuscular light shafts
+    for (const ray of this.godRays) {
+      const shimmer = 0.55 + 0.45 * Math.sin(this.time * ray.speed + ray.phase);
+      const aCenter = ray.angle + Math.sin(this.time * 0.18 + ray.phase) * 0.025;
+      const a1 = aCenter - ray.spread;
+      const a2 = aCenter + ray.spread;
+      const len = diag * ray.length;
+
+      const gx = sun.x + Math.cos(aCenter) * len;
+      const gy = sun.y + Math.sin(aCenter) * len;
+      const rg = ctx.createLinearGradient(sun.x, sun.y, gx, gy);
+      rg.addColorStop(0.0, `rgba(255, 244, 206, ${ray.strength * shimmer})`);
+      rg.addColorStop(0.45, `rgba(255, 220, 158, ${ray.strength * 0.52 * shimmer})`);
+      rg.addColorStop(1.0, 'rgba(255, 210, 140, 0)');
+
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(sun.x, sun.y);
+      ctx.lineTo(sun.x + Math.cos(a1) * len, sun.y + Math.sin(a1) * len);
+      ctx.lineTo(sun.x + Math.cos(a2) * len, sun.y + Math.sin(a2) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  _drawVolumetricClouds(ctx) {
+    if (!this.cloudSprites) return;
+    ctx.save();
+
+    for (const c of this.clouds) {
+      const set = this.cloudSprites[c.palette];
+      if (!set) continue;
+      const sprite = set[c.kind % set.length];
+      if (!sprite) continue;
+
+      const px = this.bgRect.x + c.x * this.bgRect.w;
+      const bob = Math.sin(this.time * 0.42 + c.bobPhase) * c.bobAmp;
+      const py = this.bgRect.y + c.y * this.bgRect.h + bob;
+
+      const drawW = this.bgRect.w * c.scale;
+      const drawH = drawW * (sprite.height / sprite.width);
+
+      // Gentle edge fade so clouds never pop harshly at extreme margins
+      const edgeFade = smoothstep(-0.28, -0.02, c.x) * (1 - smoothstep(1.02, 1.28, c.x));
+      const finalAlpha = c.alpha * edgeFade;
+      if (finalAlpha <= 0.01) continue;
 
       ctx.save();
+      ctx.globalAlpha = finalAlpha;
+      // Soft screen blend for airy cirrus & valley mist; normal painterly alpha for dense cumulus
+      if (c.palette === 'mist' || c.palette === 'stratosphere') {
+        ctx.globalCompositeOperation = 'screen';
+      }
       ctx.translate(px, py);
-      ctx.fillStyle = botCol;
-      ctx.beginPath();
-      for (const l of c.lobes) {
-        ctx.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR + baseR * 0.16);
-        ctx.arc(l.ox * baseR, l.oy * baseR + baseR * 0.16, l.r * baseR * 0.94, 0, Math.PI * 2);
-      }
-      ctx.fill();
-
-      ctx.fillStyle = topCol;
-      ctx.beginPath();
-      for (const l of c.lobes) {
-        ctx.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR);
-        ctx.arc(l.ox * baseR, l.oy * baseR, l.r * baseR, 0, Math.PI * 2);
-      }
-      ctx.fill();
+      if (c.flip) ctx.scale(-1, 1);
+      ctx.drawImage(sprite, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
     }
+
     ctx.restore();
   }
 
-  _drawLanternsAndWind(ctx, w, h) {
+  _drawLivingDetails(ctx) {
     ctx.save();
+
+    // 1. Warm pulsing hearth glow at the hilltop stone Bulut Kafesi (0.605, 0.845)
+    const cafe = this._bgPoint(0.605, 0.845);
+    const hearthPulse = 0.8 + 0.2 * Math.sin(this.time * 2.4) + 0.08 * Math.sin(this.time * 5.7);
+    ctx.globalCompositeOperation = 'screen';
+    const cg = ctx.createRadialGradient(cafe.x, cafe.y, 1, cafe.x, cafe.y, this.bgRect.w * 0.045);
+    cg.addColorStop(0, `rgba(255, 224, 150, ${0.42 * hearthPulse})`);
+    cg.addColorStop(0.5, `rgba(255, 162, 74, ${0.16 * hearthPulse})`);
+    cg.addColorStop(1, 'rgba(255, 140, 60, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(cafe.x, cafe.y, this.bgRect.w * 0.045, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Warm floating twilight sky lanterns
     for (const l of this.lanterns) {
-      const x = l.x * w + Math.sin(this.time * 0.9 + l.sway) * 8;
-      const y = l.y * h;
-      const g = ctx.createRadialGradient(x, y, 1, x, y, l.r * 3.4);
-      g.addColorStop(0, 'rgba(255, 224, 150, 0.72)');
-      g.addColorStop(1, 'rgba(255, 140, 80, 0)');
-      ctx.fillStyle = g;
+      const p = this._bgPoint(l.x, l.y);
+      const x = p.x + Math.sin(this.time * 0.85 + l.sway) * 10;
+      const y = p.y;
+      const fade = smoothstep(0.34, 0.48, l.y) * (1 - smoothstep(0.84, 0.94, l.y));
+      if (fade <= 0.02) continue;
+
+      const glowR = l.r * 4.5;
+      const lg = ctx.createRadialGradient(x, y, 0.5, x, y, glowR);
+      lg.addColorStop(0, `rgba(255, 245, 200, ${0.88 * fade})`);
+      lg.addColorStop(0.35, `rgba(255, 186, 92, ${0.42 * fade})`);
+      lg.addColorStop(1, 'rgba(255, 120, 60, 0)');
+      ctx.fillStyle = lg;
       ctx.beginPath();
-      ctx.arc(x, y, l.r * 3.4, 0, Math.PI * 2);
+      ctx.arc(x, y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny bright lantern core
+      ctx.fillStyle = `rgba(255, 250, 228, ${0.9 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, l.r * 0.55, l.r * 0.78, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.lineCap = 'round';
-    for (const r of this.windRibbons) {
-      const sx = r.x * w;
-      const sy = r.y * h;
-      const len = r.len * w;
-      const g = ctx.createLinearGradient(sx - len, sy, sx, sy);
-      g.addColorStop(0, 'rgba(255,255,255,0)');
-      g.addColorStop(0.5, 'rgba(255,255,255,0.22)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.strokeStyle = g;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let i = 0; i <= 10; i++) {
-        const t = i / 10;
-        const x = sx - len * (1 - t);
-        const y = sy + Math.sin(t * Math.PI * 2 + this.time * 2 + r.ph) * r.amp * Math.sin(t * Math.PI);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    // 3. Altitude-colored floating luminous motes (sunlit pollen -> rose embers -> cosmic stardust)
+    for (const m of this.motes) {
+      const p = this._bgPoint(m.x, m.y);
+      const pulse = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(this.time * m.tw + m.ph), 2);
+      let col;
+      if (m.y < 0.32) {
+        col = `rgba(190, 242, 255, ${0.52 * pulse})`;
+      } else if (m.y < 0.58) {
+        col = `rgba(255, 214, 196, ${0.46 * pulse})`;
+      } else {
+        col = `rgba(255, 242, 186, ${0.56 * pulse})`;
       }
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, m.r * (0.7 + 0.4 * pulse), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Tiny distant soaring birds gliding across the sunlit lower valley
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = 'rgba(42, 58, 86, 0.44)';
+    ctx.lineWidth = 1.25;
+    ctx.lineCap = 'round';
+    for (const b of this.birds) {
+      const p = this._bgPoint(b.x, b.y);
+      const wing = Math.sin(this.time * b.flapSpeed + b.flapPhase) * b.size * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(p.x - b.size, p.y - wing);
+      ctx.quadraticCurveTo(p.x - b.size * 0.4, p.y - Math.abs(wing) * 0.6 - 1.2, p.x, p.y);
+      ctx.quadraticCurveTo(p.x + b.size * 0.4, p.y - Math.abs(wing) * 0.6 - 1.2, p.x + b.size, p.y - wing);
       ctx.stroke();
     }
+
     ctx.restore();
   }
 
-  _drawGroundHills(ctx, w, h) {
+  _drawCinematicVignette(ctx, w, h) {
     ctx.save();
-    const baseY = h * 0.92;
-    ctx.fillStyle = 'rgba(92, 166, 114, 0.82)';
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let x = 0; x <= w + 30; x += 28) {
-      const y = baseY - 12 + Math.sin(x * 0.006 + 1) * 16;
-      ctx.lineTo(x, y);
-    }
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.fill();
+    // Ultra-subtle top & side cinematic framing so HUD & stars feel theater-grade
+    const topShade = ctx.createLinearGradient(0, 0, 0, h * 0.14);
+    topShade.addColorStop(0, 'rgba(4, 10, 28, 0.42)');
+    topShade.addColorStop(1, 'rgba(4, 10, 28, 0)');
+    ctx.fillStyle = topShade;
+    ctx.fillRect(0, 0, w, h * 0.14);
 
-    const fg = ctx.createLinearGradient(0, baseY, 0, h);
-    fg.addColorStop(0, '#88cf70');
-    fg.addColorStop(1, '#3d8858');
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    for (let x = 0; x <= w + 30; x += 24) {
-      const y = baseY + 14 + Math.cos(x * 0.008) * 11;
-      ctx.lineTo(x, y);
-    }
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.fill();
+    const radial = ctx.createRadialGradient(w * 0.5, h * 0.52, Math.min(w, h) * 0.36, w * 0.5, h * 0.52, Math.hypot(w, h) * 0.62);
+    radial.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    radial.addColorStop(1, 'rgba(5, 12, 32, 0.34)');
+    ctx.fillStyle = radial;
+    ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
@@ -846,21 +1334,59 @@ class LiveSkyBoard {
     ctx.font = '700 11px "JetBrains Mono", monospace';
     ctx.textBaseline = 'middle';
 
+    // Subtle vertical spine connecting 0m -> 28.000m on left margin
+    const yBottom = this._altToY(0);
+    const yTop = this._altToY(1);
+    const spineGrad = ctx.createLinearGradient(0, yTop, 0, yBottom);
+    spineGrad.addColorStop(0, 'rgba(120, 245, 212, 0.48)');
+    spineGrad.addColorStop(0.5, 'rgba(255, 232, 214, 0.35)');
+    spineGrad.addColorStop(1, 'rgba(255, 244, 196, 0.48)');
+    ctx.strokeStyle = spineGrad;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(16, yTop);
+    ctx.lineTo(16, yBottom);
+    ctx.stroke();
+
     for (const band of ALT_BANDS) {
       const y = this._altToY(band.alt);
-      // Faint dotted sky elevation line
-      ctx.strokeStyle = band.alt >= 0.48 ? 'rgba(210, 238, 255, 0.14)' : 'rgba(20, 42, 76, 0.12)';
-      ctx.setLineDash([4, 8]);
+
+      // Luminous node dot on vertical spine
+      ctx.fillStyle = band.alt >= 0.64 ? '#78f5d4' : '#ffe8b6';
+      ctx.beginPath();
+      ctx.arc(16, y, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Whisper-thin dotted altitude guide line across the sky
+      const lineGrad = ctx.createLinearGradient(96, y, w - 24, y);
+      lineGrad.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
+      lineGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.11)');
+      lineGrad.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
+      ctx.strokeStyle = lineGrad;
+      ctx.setLineDash([3, 9]);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(118, y);
-      ctx.lineTo(w - 20, y);
+      ctx.moveTo(96, y);
+      ctx.lineTo(w - 24, y);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Clean altitude badge on left margin
-      ctx.fillStyle = band.alt >= 0.48 ? 'rgba(232, 246, 255, 0.78)' : 'rgba(18, 38, 68, 0.78)';
-      ctx.fillText(band.label, 20, y);
+      // Frosted obsidian micro-pill so altitude numbers are 100% legible over sunlit clouds & night sky
+      const textW = ctx.measureText(band.label).width;
+      const pillW = textW + 16;
+      const pillX = 25;
+      const pillY = y - 10;
+
+      ctx.fillStyle = 'rgba(7, 16, 40, 0.56)';
+      ctx.strokeStyle = band.alt >= 0.64 ? 'rgba(120, 245, 212, 0.34)' : 'rgba(255, 238, 206, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fbff';
+      ctx.fillText(band.label, pillX + 8, y + 0.5);
     }
     ctx.restore();
   }
@@ -871,61 +1397,78 @@ class LiveSkyBoard {
       const x = a.drawX ?? this._slotToSafeX(a.slotFrac ?? 0.5);
       const y = a.drawY ?? this._altToY(a.curAlt);
       const col = a.color || '#ffd166';
-      const twinkle = 0.88 + 0.18 * Math.sin(this.time * 3.4 + a.phase);
+      const twinkle = 0.90 + 0.16 * Math.sin(this.time * 3.4 + a.phase);
       const boost = 1 + a.pulse * 0.45;
-      const r = (a.done ? 17 : 13) * twinkle * boost;
+      const r = (a.done ? 18 : 13.5) * twinkle * boost;
 
-      // 1. Shimmering colored stardust comet tail while climbing!
+      // 1. Shimmering stardust comet ribbon when ascending
       if (a.trail.length > 1) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
         ctx.lineCap = 'round';
         for (let i = 1; i < a.trail.length; i++) {
           const p0 = a.trail[i - 1];
           const p1 = a.trail[i];
           ctx.strokeStyle = col;
-          ctx.globalAlpha = clamp(p1.life * 0.65, 0, 0.65);
-          ctx.lineWidth = Math.max(1.5, p1.life * 7);
+          ctx.globalAlpha = clamp(p1.life * 0.72, 0, 0.72);
+          ctx.lineWidth = Math.max(1.8, p1.life * 8.5);
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = clamp(p1.life * 0.45, 0, 0.45);
+          ctx.lineWidth = Math.max(0.8, p1.life * 3.2);
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
         }
-        ctx.globalAlpha = 1;
+        ctx.restore();
       }
 
-      // 2. Radiant outer star aura halo
-      const halo = ctx.createRadialGradient(x, y, 2, x, y, r * 3.1);
-      halo.addColorStop(0, '#ffffff');
-      halo.addColorStop(0.28, col);
-      halo.addColorStop(0.6, col + '55');
-      halo.addColorStop(1, col + '00');
+      // 2. Wide celestial nebula aura halo (screen blend for cinematic luminosity)
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const halo = ctx.createRadialGradient(x, y, 2, x, y, r * 3.6);
+      halo.addColorStop(0.0, '#ffffff');
+      halo.addColorStop(0.22, col);
+      halo.addColorStop(0.54, col + '66');
+      halo.addColorStop(1.0, col + '00');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(x, y, r * 3.1, 0, Math.PI * 2);
+      ctx.arc(x, y, r * 3.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Handcrafted Glowing 4-Point Star Flare
+      // Subtle cinema horizontal anamorphic lens flare streak
+      const flareW = r * (a.done ? 4.4 : 3.2);
+      const fg = ctx.createLinearGradient(x - flareW, y, x + flareW, y);
+      fg.addColorStop(0, col + '00');
+      fg.addColorStop(0.35, col + '55');
+      fg.addColorStop(0.5, 'rgba(255, 255, 255, 0.85)');
+      fg.addColorStop(0.65, col + '55');
+      fg.addColorStop(1, col + '00');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.ellipse(x, y, flareW, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Handcrafted Multi-Layer 4-Point Celestial Star + Diagonal Micro-Spikes
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(Math.sin(this.time * 1.4 + a.phase) * 0.18);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const ang = (Math.PI / 4) * i;
-        const rad = i % 2 === 0 ? r * 1.38 : r * 0.38;
-        const px = Math.cos(ang) * rad;
-        const py = Math.sin(ang) * rad;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
+      const rot = Math.sin(this.time * 1.25 + a.phase) * 0.14;
+      ctx.rotate(rot);
 
-      // Bright incandescent white core
-      ctx.fillStyle = '#ffffff';
+      // Secondary 45-degree diagonal spikes
+      ctx.save();
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = col + 'aa';
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
         const ang = (Math.PI / 4) * i;
-        const rad = i % 2 === 0 ? r * 0.72 : r * 0.22;
+        const rad = i % 2 === 0 ? r * 0.96 : r * 0.26;
         const px = Math.cos(ang) * rad;
         const py = Math.sin(ang) * rad;
         if (i === 0) ctx.moveTo(px, py);
@@ -935,38 +1478,97 @@ class LiveSkyBoard {
       ctx.fill();
       ctx.restore();
 
-      // 4. Crisp Floating Name + Star Score Tag underneath the star
-      const label = `${a.done ? '👑 ' : ''}${a.name}  ★${a.stars}`;
-      ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
-      const tw = ctx.measureText(label).width + 18;
-      const pillX = x - tw / 2;
-      const pillY = y + r * 1.25 + 4;
-
-      ctx.fillStyle = 'rgba(8, 18, 44, 0.72)';
-      ctx.strokeStyle = col + 'aa';
-      ctx.lineWidth = 1.4;
+      // Primary 4-point star flare
+      ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.roundRect(pillX, pillY, tw, 24, 12);
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI / 4) * i;
+        const rad = i % 2 === 0 ? r * 1.52 : r * 0.34;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Incandescent pure white star core
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI / 4) * i;
+        const rad = i % 2 === 0 ? r * 0.82 : r * 0.22;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 4. Crisp High-Contrast Obsidian-Glass Name & Star Score Badge
+      const label = `${a.done ? '👑 ' : ''}${a.name}  ★${a.stars}`;
+      ctx.font = '700 12.5px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(label).width + 20;
+      const pillX = x - tw / 2;
+      const pillY = y + r * 1.25 + 6;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(4, 10, 28, 0.55)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = 'rgba(6, 14, 34, 0.80)';
+      ctx.strokeStyle = col + 'cc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, tw, 25, 12.5);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, pillY + 12);
+      ctx.fillText(label, x, pillY + 13);
       ctx.textAlign = 'left';
     }
     ctx.restore();
   }
 
-  _drawBursts(ctx) {
+  _drawShockwavesAndBursts(ctx) {
     ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    for (const sw of this.shockwaves) {
+      const a = clamp(sw.life, 0, 1);
+      ctx.strokeStyle = sw.color;
+      ctx.globalAlpha = a * 0.65;
+      ctx.lineWidth = 2.6 * a + 0.6;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     for (const b of this.bursts) {
-      ctx.globalAlpha = clamp(b.life / b.maxLife, 0, 1);
+      const a = clamp(b.life / b.maxLife, 0, 1);
+      ctx.globalAlpha = a;
       ctx.fillStyle = b.color;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.arc(b.x, b.y, b.r * (0.5 + 0.5 * a), 0, Math.PI * 2);
       ctx.fill();
+
+      if (b.spark && a > 0.35) {
+        const s = b.r * 2.4 * a;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(b.x - s, b.y);
+        ctx.lineTo(b.x + s, b.y);
+        ctx.moveTo(b.x, b.y - s);
+        ctx.lineTo(b.x, b.y + s);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
