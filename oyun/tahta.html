@@ -497,11 +497,20 @@
         min-width: 0;
       }
 
+      .glass-pill,
+      .podium-panel,
+      .more-menu,
+      .empty-banner {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+
       .glass-pill {
         height: 36px;
         padding: 0 11px;
         font-size: 12.5px;
         gap: 6px;
+        background: rgba(10, 20, 48, 0.8);
       }
 
       .mono {
@@ -752,6 +761,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=10"></script>
+  <script type="module" src="./js/tahta.js?v=11"></script>
 </body>
 </html>

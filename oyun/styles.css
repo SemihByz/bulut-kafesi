@@ -1932,3 +1932,74 @@ body.sky-dark .drop-slot {
   .tray-dock { padding: 8px 10px; gap: 7px; }
   .l4-fortress-wrap { width: min(176px, 46vw); }
 }
+
+/* ======================== MOBILE 60 FPS GPU OPTIMIZATIONS ======================== */
+@media (pointer: coarse), (max-width: 820px) {
+  .hud-pill,
+  .hud-icon-btn,
+  .live-chip,
+  .alt-popover,
+  .whisper-bar,
+  .lobby-card,
+  .intro-sound-hint,
+  .island-caption,
+  .drop-slot,
+  .tray-dock,
+  .swipe-pips,
+  .l3-live-badge,
+  .l4-hazard-pill,
+  .tl-rule-chip,
+  .tl-board {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .hud-pill,
+  .hud-icon-btn,
+  .live-chip,
+  .alt-popover,
+  .tray-dock,
+  .island-caption {
+    background: rgba(255, 252, 246, 0.88);
+  }
+
+  body.sky-dark .hud-pill,
+  body.sky-dark .hud-icon-btn,
+  body.sky-dark .live-chip,
+  body.sky-dark .alt-popover,
+  body.sky-dark .tray-dock,
+  body.sky-dark .island-caption {
+    background: rgba(14, 24, 54, 0.82);
+  }
+
+  .whisper-bar {
+    background: rgba(15, 32, 66, 0.78);
+  }
+
+  .lobby-card {
+    background: rgba(15, 32, 66, 0.74);
+  }
+
+  .tl-board {
+    background: rgba(12, 24, 56, 0.8);
+  }
+
+  .drop-slot {
+    background: rgba(255, 255, 255, 0.44);
+  }
+
+  body.sky-dark .drop-slot {
+    background: rgba(18, 34, 72, 0.7);
+  }
+
+  /* SVGs already include grounded 2.5D shadow ellipses inside the vector */
+  .island-wrap,
+  .intro-island-preview {
+    filter: none;
+    will-change: transform;
+  }
+
+  .stage-scene {
+    transform: none;
+  }
+}

@@ -865,7 +865,8 @@ class LiveSkyBoard {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isMob = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820;
+    this.dpr = isMob ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
@@ -875,11 +876,15 @@ class LiveSkyBoard {
 
   _startLoop() {
     const tick = (ts) => {
+      requestAnimationFrame(tick);
+      if (document.hidden) {
+        this.lastTs = ts;
+        return;
+      }
       const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
       this.lastTs = ts;
       this._update(dt);
       this._render();
-      requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }

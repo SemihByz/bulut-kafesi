@@ -6,7 +6,7 @@
  * - 5. Bölüm (Asenkron Kule): 2×4 çift şeritli, bağımlılık ve canlı simülasyonlu düşünme bulmacası
  */
 
-import { SkyWorldEngine } from './sky-engine.js';
+import { SkyWorldEngine } from './sky-engine.js?v=11';
 import { skyAudio } from './audio.js';
 import { ART } from './art.js';
 import { LEVELS } from './levels.js';

@@ -154,6 +154,9 @@ export class SkyWorldEngine {
     this.w = 1;
     this.h = 1;
     this.dpr = 1;
+    this.isMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820);
 
     // Altitude physics (0 = 0m ground, 1 = 28,000m edge of space)
     this.altitude = 0;
@@ -166,6 +169,12 @@ export class SkyWorldEngine {
     this.tiltY = 0;
     this.targetTiltX = 0;
     this.targetTiltY = 0;
+    this._lastCssTiltX = 99;
+    this._lastCssTiltY = 99;
+    this._tiltTargets = null;
+    this._fxDirty = false;
+    this._cloudSprites = [];
+    this._cloudSpriteAlt = -1;
 
     // Storm & ambient state
     this.lightningFlash = 0;
@@ -198,18 +207,22 @@ export class SkyWorldEngine {
 
     this._buildGrainTile();
     this._seedEntities();
+    this._rebakeCloudSprites(0);
     this.resize();
     this._bindInputs();
   }
 
   _buildGrainTile() {
+    if (this.isMobile) {
+      this.grainPattern = null;
+      return;
+    }
     const c = document.createElement('canvas');
     c.width = 160;
     c.height = 160;
     const g = c.getContext('2d');
     const img = g.createImageData(160, 160);
     const d = img.data;
-    // Fine warm watercolor-paper texture
     for (let i = 0; i < d.length; i += 4) {
       const v = 115 + Math.floor((Math.random() - 0.5) * 62);
       d[i] = v + 6;
@@ -221,38 +234,108 @@ export class SkyWorldEngine {
     this.grainPattern = this.ctx.createPattern(c, 'repeat');
   }
 
-  _seedEntities() {
-    // 2.5D Multi-depth volumetric clouds (layers z = 0.2 .. 0.95)
-    this.clouds = [];
-    for (let i = 0; i < 26; i++) {
-      const z = i < 9 ? 0.22 + Math.random() * 0.18 : i < 20 ? 0.45 + Math.random() * 0.25 : 0.78 + Math.random() * 0.2;
-      const lobes = [];
-      const lobeCount = 4 + Math.floor(Math.random() * 4);
-      for (let j = 0; j < lobeCount; j++) {
-        const frac = (j / (lobeCount - 1)) - 0.5;
-        lobes.push({
-          ox: frac * (1.25 + Math.random() * 0.25),
-          oy: -Math.cos(frac * Math.PI * 0.85) * (0.28 + Math.random() * 0.22) + (Math.random() - 0.5) * 0.1,
-          r: (0.34 + (1 - Math.abs(frac) * 1.1) * 0.34) * (0.85 + Math.random() * 0.3),
-        });
+  _rebakeCloudSprites(alt) {
+    this._cloudSpriteAlt = alt;
+    const biome = sampleBiome(alt);
+    const shapes = [
+      [
+        { ox: -0.62, oy: 0.04, r: 0.36 },
+        { ox: -0.22, oy: -0.22, r: 0.54 },
+        { ox: 0.24, oy: -0.18, r: 0.50 },
+        { ox: 0.62, oy: 0.05, r: 0.35 },
+      ],
+      [
+        { ox: -0.58, oy: 0.06, r: 0.34 },
+        { ox: -0.18, oy: -0.16, r: 0.48 },
+        { ox: 0.16, oy: -0.26, r: 0.56 },
+        { ox: 0.56, oy: 0.02, r: 0.38 },
+      ],
+      [
+        { ox: -0.66, oy: 0.05, r: 0.32 },
+        { ox: -0.32, oy: -0.18, r: 0.46 },
+        { ox: 0.02, oy: -0.28, r: 0.54 },
+        { ox: 0.36, oy: -0.14, r: 0.44 },
+        { ox: 0.66, oy: 0.06, r: 0.30 },
+      ],
+      [
+        { ox: -0.48, oy: 0.02, r: 0.42 },
+        { ox: 0.0, oy: -0.24, r: 0.56 },
+        { ox: 0.48, oy: 0.03, r: 0.40 },
+      ],
+    ];
+
+    const W = 220;
+    const H = 136;
+    const cx = W / 2;
+    const cy = H * 0.62;
+    const baseR = 64;
+
+    if (this._cloudSprites.length === 0) {
+      for (let i = 0; i < shapes.length; i++) {
+        const sc = document.createElement('canvas');
+        sc.width = W;
+        sc.height = H;
+        this._cloudSprites.push(sc);
       }
+    }
+
+    shapes.forEach((lobes, idx) => {
+      const sc = this._cloudSprites[idx];
+      const g = sc.getContext('2d');
+      g.clearRect(0, 0, W, H);
+      g.save();
+      g.translate(cx, cy);
+
+      g.fillStyle = rgbStr(biome.cloudBot, 0.62);
+      g.beginPath();
+      for (const l of lobes) {
+        g.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR + baseR * 0.16);
+        g.arc(l.ox * baseR - baseR * 0.05, l.oy * baseR + baseR * 0.16, l.r * baseR * 0.96, 0, Math.PI * 2);
+      }
+      g.fill();
+
+      const bodyGrad = g.createLinearGradient(0, -baseR * 0.75, 0, baseR * 0.55);
+      bodyGrad.addColorStop(0, rgbStr(biome.cloudTop, 1));
+      bodyGrad.addColorStop(0.62, rgbStr(biome.cloudMid, 0.95));
+      bodyGrad.addColorStop(1, rgbStr(biome.cloudBot, 0.82));
+      g.fillStyle = bodyGrad;
+      g.beginPath();
+      for (const l of lobes) {
+        g.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR);
+        g.arc(l.ox * baseR, l.oy * baseR, l.r * baseR, 0, Math.PI * 2);
+      }
+      g.fill();
+
+      g.fillStyle = rgbStr(biome.cloudTop, 0.72);
+      g.beginPath();
+      for (const l of lobes) {
+        g.moveTo(l.ox * baseR + l.r * baseR * 0.75, l.oy * baseR - baseR * 0.09);
+        g.arc(l.ox * baseR + baseR * 0.05, l.oy * baseR - baseR * 0.09, l.r * baseR * 0.74, 0, Math.PI * 2);
+      }
+      g.fill();
+      g.restore();
+    });
+  }
+
+  _seedEntities() {
+    const cloudCount = this.isMobile ? 14 : 24;
+    this.clouds = [];
+    for (let i = 0; i < cloudCount; i++) {
+      const z = i < cloudCount * 0.35 ? 0.22 + Math.random() * 0.18 : i < cloudCount * 0.78 ? 0.45 + Math.random() * 0.25 : 0.78 + Math.random() * 0.2;
       this.clouds.push({
         x: Math.random() * 1.4 - 0.2,
         y: Math.random() * 1.05 - 0.05,
         z,
-        scale: (0.55 + z * 0.95) * (0.8 + Math.random() * 0.5),
+        scale: (0.55 + z * 0.95) * (0.8 + Math.random() * 0.48),
         speed: (0.006 + z * 0.016) * (0.7 + Math.random() * 0.6),
-        minAlt: z > 0.75 ? 0.12 : 0.0,
-        maxAlt: 0.96,
-        lobes,
-        seed: Math.random() * 100,
+        spriteIdx: i % 4,
       });
     }
     this.clouds.sort((a, b) => a.z - b.z);
 
-    // Graceful calligraphic Ghibli wind ribbons
+    const ribbonCount = this.isMobile ? 6 : 11;
     this.windRibbons = [];
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < ribbonCount; i++) {
       this.windRibbons.push({
         x: Math.random(),
         y: 0.12 + Math.random() * 0.76,
@@ -266,9 +349,9 @@ export class SkyWorldEngine {
       });
     }
 
-    // Gliding valley birds (low altitudes)
+    const birdCount = this.isMobile ? 6 : 9;
     this.birds = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < birdCount; i++) {
       this.birds.push({
         x: Math.random(),
         y: 0.22 + Math.random() * 0.34,
@@ -280,9 +363,9 @@ export class SkyWorldEngine {
       });
     }
 
-    // Ambient altitude motes (pollen -> gold dust -> dusk lanterns -> ice crystals -> starlight)
+    const moteCount = this.isMobile ? 20 : 40;
     this.motes = [];
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < moteCount; i++) {
       this.motes.push({
         x: Math.random(),
         y: Math.random(),
@@ -294,9 +377,9 @@ export class SkyWorldEngine {
       });
     }
 
-    // Floating twilight sky lanterns (Levels 2-3)
+    const lanternCount = this.isMobile ? 7 : 10;
     this.lanterns = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < lanternCount; i++) {
       this.lanterns.push({
         x: 0.06 + Math.random() * 0.88,
         y: 0.15 + Math.random() * 0.72,
@@ -307,9 +390,9 @@ export class SkyWorldEngine {
       });
     }
 
-    // Stratosphere stars (visible above 6,000m, rich at 28,000m)
+    const starCount = this.isMobile ? 65 : 115;
     this.stars = [];
-    for (let i = 0; i < 115; i++) {
+    for (let i = 0; i < starCount; i++) {
       this.stars.push({
         x: Math.random(),
         y: Math.random() * 0.68,
@@ -323,23 +406,13 @@ export class SkyWorldEngine {
 
   _bindInputs() {
     window.addEventListener('resize', () => this.resize(), { passive: true });
-    window.addEventListener(
-      'pointermove',
-      (e) => {
-        if (e.pointerType === 'mouse') {
-          this.targetTiltX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
-          this.targetTiltY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
-        }
-      },
-      { passive: true }
-    );
-    if (typeof window !== 'undefined' && 'DeviceOrientationEvent' in window) {
+    if (!this.isMobile) {
       window.addEventListener(
-        'deviceorientation',
+        'pointermove',
         (e) => {
-          if (e.gamma !== null && e.beta !== null) {
-            this.targetTiltX = clamp(e.gamma / 28, -1, 1);
-            this.targetTiltY = clamp((e.beta - 42) / 30, -1, 1);
+          if (e.pointerType === 'mouse') {
+            this.targetTiltX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+            this.targetTiltY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
           }
         },
         { passive: true }
@@ -348,7 +421,8 @@ export class SkyWorldEngine {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820;
+    this.dpr = this.isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
@@ -487,11 +561,15 @@ export class SkyWorldEngine {
     if (this.rafId) return;
     this.lastTs = performance.now();
     const loop = (ts) => {
+      this.rafId = requestAnimationFrame(loop);
+      if (document.hidden) {
+        this.lastTs = ts;
+        return;
+      }
       const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
       this.lastTs = ts;
       this._update(dt);
       this._render();
-      this.rafId = requestAnimationFrame(loop);
     };
     this.rafId = requestAnimationFrame(loop);
   }
@@ -514,14 +592,33 @@ export class SkyWorldEngine {
     this.climbVelocity = (this.altitude - prevAlt) / Math.max(0.001, dt);
     this.ascendBoost = Math.max(0, this.ascendBoost - dt * 0.65);
 
-    // Smooth 2.5D tilt
+    // Smooth 2.5D tilt (never mutate :root every frame — only update target elements on desktop when tilt changes!)
     this.tiltX += (this.targetTiltX - this.tiltX) * Math.min(1, dt * 4.5);
     this.tiltY += (this.targetTiltY - this.tiltY) * Math.min(1, dt * 4.5);
 
-    // Feed 2.5D CSS variables to DOM islands for unified parallax perspective!
-    const root = document.documentElement;
-    root.style.setProperty('--tilt-x', this.tiltX.toFixed(3));
-    root.style.setProperty('--tilt-y', this.tiltY.toFixed(3));
+    if (
+      !this.isMobile &&
+      (Math.abs(this.tiltX - this._lastCssTiltX) > 0.006 || Math.abs(this.tiltY - this._lastCssTiltY) > 0.006)
+    ) {
+      this._lastCssTiltX = this.tiltX;
+      this._lastCssTiltY = this.tiltY;
+      if (!this._tiltTargets) {
+        this._tiltTargets = [
+          document.getElementById('stageScene'),
+          document.getElementById('introIslandPreview'),
+        ].filter(Boolean);
+      }
+      const tx = this.tiltX.toFixed(3);
+      const ty = this.tiltY.toFixed(3);
+      for (const el of this._tiltTargets) {
+        el.style.setProperty('--tilt-x', tx);
+        el.style.setProperty('--tilt-y', ty);
+      }
+    }
+
+    if (Math.abs(this.altitude - this._cloudSpriteAlt) > 0.03) {
+      this._rebakeCloudSprites(this.altitude);
+    }
 
     if (this.cameraShake > 0.05) {
       this.cameraShake *= Math.pow(0.02, dt);
@@ -765,12 +862,19 @@ export class SkyWorldEngine {
     }
 
     // 14. Interactive Drag Silk Ribbon + Active 2.5D Paper-Plane Flights + Particle Bursts
-    // Rendered on foreground #fxCanvas (z-index: 60) so completion effects stay above all cards/UI!
     if (this.fxCtx) {
-      this.fxCtx.clearRect(0, 0, w, h);
-      this._drawDragTrail(this.fxCtx);
-      this._drawFlights(this.fxCtx);
-      this._drawBursts(this.fxCtx);
+      const hasFx = this.dragTrail.length > 0 || this.flights.length > 0 || this.bursts.length > 0;
+      if (hasFx || this._fxDirty) {
+        this.fxCtx.clearRect(0, 0, w, h);
+        if (hasFx) {
+          this._drawDragTrail(this.fxCtx);
+          this._drawFlights(this.fxCtx);
+          this._drawBursts(this.fxCtx);
+          this._fxDirty = true;
+        } else {
+          this._fxDirty = false;
+        }
+      }
     } else {
       this._drawDragTrail(ctx);
       this._drawFlights(ctx);
@@ -1211,56 +1315,23 @@ export class SkyWorldEngine {
   }
 
   _drawCloudLayer(ctx, w, h, alt, biome, zMin, zMax) {
-    // At 28,000m (edge of space) clouds become ultra-delicate sparse high-altitude cirrus
     const spaceThin = 1 - smoothstep(0.80, 0.99, alt) * 0.86;
-    if (spaceThin <= 0.04) return;
+    if (spaceThin <= 0.04 || this._cloudSprites.length === 0) return;
 
     ctx.save();
-    // On ground level (0 m), keep clouds gracefully in the sky above the sunlit hills!
     const ySpan = lerp(0.56, 1.0, smoothstep(0.0, 0.22, alt));
+    const unitScale = (Math.min(w, h) * 0.085) / 64;
     for (const c of this.clouds) {
       if (c.z < zMin || c.z >= zMax) continue;
+      const sprite = this._cloudSprites[c.spriteIdx || 0];
       const px = c.x * w - this.tiltX * (c.z * 58);
       const py = c.y * h * ySpan - this.tiltY * (c.z * 32);
-      const baseR = Math.min(w, h) * 0.085 * c.scale;
+      const drawW = sprite.width * unitScale * c.scale;
+      const drawH = sprite.height * unitScale * c.scale;
       const alpha = (c.z > 0.75 ? 0.34 : 0.45 + c.z * 0.42) * spaceThin;
 
-      // 2.5D Sculpted Cloud: cool shaded underbelly first, then sunlit warm crown!
-      ctx.save();
-      ctx.translate(px, py);
-
-      // Soft bottom shadow puff (offset down-left for 2.5D volume)
-      ctx.fillStyle = rgbStr(biome.cloudBot, alpha * 0.62);
-      ctx.beginPath();
-      for (const l of c.lobes) {
-        ctx.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR + baseR * 0.16);
-        ctx.arc(l.ox * baseR - baseR * 0.05, l.oy * baseR + baseR * 0.16, l.r * baseR * 0.96, 0, Math.PI * 2);
-      }
-      ctx.fill();
-
-      // Main mid-body puff
-      const bodyGrad = ctx.createLinearGradient(0, -baseR * 0.75, 0, baseR * 0.55);
-      bodyGrad.addColorStop(0, rgbStr(biome.cloudTop, alpha));
-      bodyGrad.addColorStop(0.62, rgbStr(biome.cloudMid, alpha * 0.95));
-      bodyGrad.addColorStop(1, rgbStr(biome.cloudBot, alpha * 0.82));
-      ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      for (const l of c.lobes) {
-        ctx.moveTo(l.ox * baseR + l.r * baseR, l.oy * baseR);
-        ctx.arc(l.ox * baseR, l.oy * baseR, l.r * baseR, 0, Math.PI * 2);
-      }
-      ctx.fill();
-
-      // Sunlit rim crown highlight (2.5D top-right sunlight!)
-      ctx.fillStyle = rgbStr(biome.cloudTop, alpha * 0.72);
-      ctx.beginPath();
-      for (const l of c.lobes) {
-        ctx.moveTo(l.ox * baseR + l.r * baseR * 0.75, l.oy * baseR - baseR * 0.09);
-        ctx.arc(l.ox * baseR + baseR * 0.05, l.oy * baseR - baseR * 0.09, l.r * baseR * 0.74, 0, Math.PI * 2);
-      }
-      ctx.fill();
-
-      ctx.restore();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(sprite, px - drawW * 0.5, py - drawH * 0.62, drawW, drawH);
     }
     ctx.restore();
   }
@@ -1354,15 +1425,19 @@ export class SkyWorldEngine {
       const startX = r.x * w - this.tiltX * 26;
       const startY = r.y * h - this.tiltY * 14;
       const len = r.len * w;
-      const grad = ctx.createLinearGradient(startX - len, startY, startX, startY);
-      grad.addColorStop(0, rgbStr(biome.windColor, 0));
-      grad.addColorStop(0.55, rgbStr(biome.windColor, r.alpha));
-      grad.addColorStop(1, rgbStr(biome.windColor, 0));
+      if (this.isMobile) {
+        ctx.strokeStyle = rgbStr(biome.windColor, r.alpha * 0.75);
+      } else {
+        const grad = ctx.createLinearGradient(startX - len, startY, startX, startY);
+        grad.addColorStop(0, rgbStr(biome.windColor, 0));
+        grad.addColorStop(0.55, rgbStr(biome.windColor, r.alpha));
+        grad.addColorStop(1, rgbStr(biome.windColor, 0));
+        ctx.strokeStyle = grad;
+      }
 
-      ctx.strokeStyle = grad;
       ctx.lineWidth = r.width;
       ctx.beginPath();
-      const segs = 14;
+      const segs = this.isMobile ? 9 : 14;
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const x = startX - len * (1 - t);
