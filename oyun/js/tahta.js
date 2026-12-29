@@ -15,6 +15,7 @@ import {
   sanitizeRoomCode,
 } from './realtime.js?v=6';
 import { renderQrToCanvas } from './qr.js?v=6';
+import { CosmicFinaleController } from './finale-engine.js?v=17';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },
@@ -145,6 +146,10 @@ class LiveSkyBoard {
 
     // Current rendered background rect (pixel-locked anchor for sun/moon/cafe effects)
     this.bgRect = { x: 0, y: 0, w: 1, h: 1 };
+
+    // Desktop-only 5-act cosmic finale director
+    this.finale = new CosmicFinaleController();
+    this.summitReached = false;
 
     this._initScenery();
     this._loadVisualAssets();
@@ -707,6 +712,71 @@ class LiveSkyBoard {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
       else document.exitFullscreen?.().catch(() => {});
     });
+
+    // Desktop-only Grand Finale Finisher controls
+    document.getElementById('finaleBtn')?.addEventListener('click', () => {
+      this._triggerFinale();
+    });
+
+    document.getElementById('finaleTestBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      moreMenu.classList.add('hidden');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      this._triggerFinale();
+    });
+
+    document.getElementById('finaleReplayBtn')?.addEventListener('click', () => {
+      this._triggerFinale();
+    });
+
+    document.getElementById('finaleExitBtn')?.addEventListener('click', () => {
+      this._exitFinale();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.finale.active) {
+        this._exitFinale();
+      }
+    });
+  }
+
+  _hasAnySummitPlayer(players) {
+    const topIdx = ALT_BANDS.length - 1;
+    return players.some((p) => Boolean(p.done) || (Number(p.lvl) || 0) >= topIdx || (Number(p.alt) || 0) >= 0.96);
+  }
+
+  _updateFinaleButtonVisibility(players) {
+    const btn = document.getElementById('finaleBtn');
+    if (!btn) return;
+    const eligible = !this._isMobile() && !this.finale.active && this._hasAnySummitPlayer(players);
+    this.summitReached = eligible;
+    btn.classList.toggle('hidden', !eligible);
+  }
+
+  _triggerFinale() {
+    if (this._isMobile()) return;
+    document.getElementById('qrModal')?.classList.add('hidden');
+    document.getElementById('roomModal')?.classList.add('hidden');
+    document.getElementById('passModal')?.classList.add('hidden');
+    document.getElementById('finaleControls')?.classList.add('hidden');
+    document.body.classList.add('finale-active');
+
+    this.finale.start({
+      actors: this.actors.values(),
+      room: this.room,
+      w: this.w,
+      h: this.h,
+      onRevealControls: () => {
+        document.getElementById('finaleControls')?.classList.remove('hidden');
+      },
+    });
+  }
+
+  _exitFinale() {
+    this.finale.stop();
+    document.body.classList.remove('finale-active');
+    document.getElementById('finaleControls')?.classList.add('hidden');
+    this._updateFinaleButtonVisibility(this._getVisiblePlayers());
   }
 
   _refreshQr() {
@@ -958,6 +1028,7 @@ class LiveSkyBoard {
 
     this._renderPodium(players);
     this._recomputeActorLayouts();
+    this._updateFinaleButtonVisibility(players);
   }
 
   /**
@@ -1173,6 +1244,9 @@ class LiveSkyBoard {
 
   _update(dt) {
     this.time += dt;
+    if (this.finale.active) {
+      this.finale.update(dt, this.w, this.h);
+    }
     if (this.bgReady && this.bgFade < 1) {
       this.bgFade = Math.min(1, this.bgFade + dt * 2.2);
     }
@@ -1324,53 +1398,73 @@ class LiveSkyBoard {
     const ctx = this.ctx;
     const w = this.w;
     const h = this.h;
+    const inFinale = this.finale.active;
+    const earthBlend = inFinale ? this.finale.getEarthBlend() : 1;
+    const earthLiftY = inFinale ? this.finale.getEarthLiftOffset(h) : 0;
 
-    // 0. Deep fallback sky gradient (shown briefly while 16:9 painting loads)
-    if (!this.bgReady || this.bgFade < 1) {
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0.00, '#050b1f');
-      sky.addColorStop(0.24, '#132856');
-      sky.addColorStop(0.50, '#72527c');
-      sky.addColorStop(0.75, '#6cb4db');
-      sky.addColorStop(1.00, '#5a8e4c');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // 1. Majestic 16:9 Ground-to-Sky Panoramic Matte Painting
-    if (this.isMobile && this._bgBaseReady) {
+    if (earthBlend > 0.005) {
       ctx.save();
-      ctx.globalAlpha = this.bgFade;
-      ctx.drawImage(this._bgBaseCache, 0, 0, w, h);
-      ctx.restore();
-    } else {
-      const rect = this._computeBgRect();
-      if (this.bgReady && this.bgImage) {
+      if (earthLiftY !== 0) {
+        ctx.translate(0, earthLiftY);
+      }
+
+      // 0. Deep fallback sky gradient (shown briefly while 16:9 painting loads)
+      if (!this.bgReady || this.bgFade < 1) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0.00, '#050b1f');
+        sky.addColorStop(0.24, '#132856');
+        sky.addColorStop(0.50, '#72527c');
+        sky.addColorStop(0.75, '#6cb4db');
+        sky.addColorStop(1.00, '#5a8e4c');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, -earthLiftY, w, h + earthLiftY);
+      }
+
+      // 1. Majestic 16:9 Ground-to-Sky Panoramic Matte Painting
+      if (this.isMobile && this._bgBaseReady) {
         ctx.save();
         ctx.globalAlpha = this.bgFade;
-        ctx.drawImage(this.bgImage, rect.x, rect.y, rect.w, rect.h);
+        ctx.drawImage(this._bgBaseCache, 0, 0, w, h);
         ctx.restore();
+      } else {
+        const rect = this._computeBgRect();
+        if (this.bgReady && this.bgImage) {
+          ctx.save();
+          ctx.globalAlpha = this.bgFade;
+          ctx.drawImage(this.bgImage, rect.x, rect.y, rect.w, rect.h);
+          ctx.restore();
+        }
       }
+
+      // 2. Cosmic Deep-Space Twinkling Stars, Lunar Halo & Shooting Meteors (Upper Band)
+      this._drawCosmicLayer(ctx);
+
+      // 3. Living Shimmering Aurora Borealis Curtains (Top Stratosphere Crown — offscreen soft buffer!)
+      this._drawAuroraCurtains(ctx);
+
+      // 4. Atmospheric Limb Luminescence + Dynamic Volumetric Golden God-Rays (Sunrise Anchor)
+      this._drawSunbeamsAndAtmosphere(ctx);
+
+      // 5. Multi-Depth Moving Volumetric Painterly Clouds (Nano Banana Sprites!)
+      this._drawVolumetricClouds(ctx);
+
+      // 6. Living World Details: Hilltop Cafe Hearth Glow, Distant Birds, Twilight Lanterns & Luminous Motes
+      this._drawLivingDetails(ctx);
+
+      if (!inFinale) {
+        // 7 & 8. Pre-baked Cinematic Vignette + Left-Margin Altitude Scale (1 single drawImage!)
+        if (!this._overlayStaticReady) this._bakeStaticOverlay();
+        ctx.drawImage(this._overlayStaticCache, 0, 0, w, h);
+      }
+
+      ctx.restore();
     }
 
-    // 2. Cosmic Deep-Space Twinkling Stars, Lunar Halo & Shooting Meteors (Upper Band)
-    this._drawCosmicLayer(ctx);
-
-    // 3. Living Shimmering Aurora Borealis Curtains (Top Stratosphere Crown — offscreen soft buffer!)
-    this._drawAuroraCurtains(ctx);
-
-    // 4. Atmospheric Limb Luminescence + Dynamic Volumetric Golden God-Rays (Sunrise Anchor)
-    this._drawSunbeamsAndAtmosphere(ctx);
-
-    // 5. Multi-Depth Moving Volumetric Painterly Clouds (Nano Banana Sprites!)
-    this._drawVolumetricClouds(ctx);
-
-    // 6. Living World Details: Hilltop Cafe Hearth Glow, Distant Birds, Twilight Lanterns & Luminous Motes
-    this._drawLivingDetails(ctx);
-
-    // 7 & 8. Pre-baked Cinematic Vignette + Left-Margin Altitude Scale (1 single drawImage!)
-    if (!this._overlayStaticReady) this._bakeStaticOverlay();
-    ctx.drawImage(this._overlayStaticCache, 0, 0, w, h);
+    if (inFinale) {
+      // 5-Act PC Grand Space Finale Cinema Layer!
+      this.finale.render(ctx, w, h);
+      return;
+    }
 
     // 9. ALL LIVE STUDENTS AS RADIANT CELESTIAL BEACON STARS!
     this._drawPlayerStars(ctx);
