@@ -42,8 +42,11 @@
   }
 
   /* ------------------------------------------------------------------------
-     1. HTTP & REST RESTORAN SİMÜLATÖRÜ (4 Adım — Ana Kontrole Bağlı)
+     1. HTTP & REST RESTORAN SİMÜLATÖRÜ (3 Senaryo Peş Peşe = 12 Adım)
+        GET (1..4) → POST (5..8) → 404 (9..12)
      ------------------------------------------------------------------------ */
+  const HTTP_ORDER = ['get', 'post', 'notfound'];
+  const HTTP_LABELS = { get: 'GET', post: 'POST', notfound: '404' };
   const HTTP_SCENARIOS = {
     get: {
       outText: 'GET /kahveler',
@@ -95,19 +98,16 @@
     const resBox = scope.querySelector('[data-http-res]');
     const actionBtns = scope.querySelectorAll('[data-http-action]');
 
-    let scenarioKey = 'get';
     let currentStep = 0;
 
     function render(step) {
       currentStep = step;
-      const sc = HTTP_SCENARIOS[scenarioKey];
-      actionBtns.forEach((b) =>
-        b.classList.toggle('is-active-demo', b.getAttribute('data-http-action') === scenarioKey)
-      );
 
       if (step <= 0) {
+        const sc = HTTP_SCENARIOS.get;
+        actionBtns.forEach((b) => b.classList.toggle('is-active-demo', false));
         setFocus(root, null);
-        setCue(cue, 'HAZIR', 'Bir senaryo seç veya → / Space ile adımları ilerlet.');
+        setCue(cue, 'HAZIR', '→ veya Space ile GET, POST ve 404 senaryolarını sırayla oynat.');
         if (reqBox) reqBox.textContent = sc.req;
         if (resBox) resBox.textContent = 'Henüz yanıt gelmedi...';
         if (packet) {
@@ -117,42 +117,53 @@
         return;
       }
 
-      const clamped = Math.min(step, 4);
-      const info = sc.steps[clamped - 1];
-      setFocus(root, info.focus, info.color);
-      setCue(cue, `ADIM ${clamped} / 4`, info.text, info.tone);
+      const clampedTotal = Math.min(step, 12);
+      const scenarioIdx = Math.floor((clampedTotal - 1) / 4); // 0=get, 1=post, 2=notfound
+      const localStep = ((clampedTotal - 1) % 4) + 1;        // 1..4
+      const scenarioKey = HTTP_ORDER[scenarioIdx];
+      const sc = HTTP_SCENARIOS[scenarioKey];
+      const info = sc.steps[localStep - 1];
 
-      if (clamped === 1) {
+      actionBtns.forEach((b) =>
+        b.classList.toggle('is-active-demo', b.getAttribute('data-http-action') === scenarioKey)
+      );
+
+      setFocus(root, info.focus, info.color);
+      setCue(cue, `${HTTP_LABELS[scenarioKey]} • ADIM ${localStep} / 4`, info.text, info.tone);
+
+      if (localStep === 1) {
         if (reqBox) { reqBox.textContent = sc.req; flash(reqBox.closest('.http-box')); }
         if (resBox) resBox.textContent = 'Henüz yanıt gelmedi...';
         if (packet) { packet.className = 'http-packet pos-left'; packet.textContent = sc.outText; flash(packet); }
-      } else if (clamped === 2) {
+      } else if (localStep === 2) {
         if (reqBox) reqBox.textContent = sc.req;
         if (resBox) resBox.textContent = 'Sunucu isteği bekliyor...';
         if (packet) { packet.className = 'http-packet pos-right'; packet.textContent = sc.outText; flash(packet); }
-      } else if (clamped === 3) {
+      } else if (localStep === 3) {
         if (resBox) { resBox.textContent = sc.res; flash(resBox.closest('.http-box')); }
         if (packet) { packet.className = `http-packet pos-right ${sc.inClass}`; packet.textContent = sc.inText; flash(packet); }
-      } else if (clamped === 4) {
+      } else if (localStep === 4) {
         if (resBox) resBox.textContent = sc.res;
         if (packet) { packet.className = `http-packet pos-left ${sc.inClass}`; packet.textContent = sc.inText; flash(packet); }
       }
     }
 
     root._demoController = {
-      maxSteps: 4,
+      maxSteps: 12,
       setStep: render,
       getStep: () => currentStep,
     };
 
     actionBtns.forEach((btn) =>
       btn.addEventListener('click', () => {
-        scenarioKey = btn.getAttribute('data-http-action');
+        const key = btn.getAttribute('data-http-action');
+        const idx = HTTP_ORDER.indexOf(key);
+        const startStep = idx >= 0 ? idx * 4 + 1 : 1;
         btn.blur(); // Space tuşunun butonu tekrar tetiklemesini önle
         if (window.DeckEngine && slideEl) {
-          window.DeckEngine.setSlideStep(slideEl, 1);
+          window.DeckEngine.setSlideStep(slideEl, startStep);
         } else {
-          render(1);
+          render(startStep);
         }
       })
     );
