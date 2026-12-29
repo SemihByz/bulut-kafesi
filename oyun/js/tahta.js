@@ -480,8 +480,32 @@ class LiveSkyBoard {
       moreBtn.setAttribute('aria-expanded', 'false');
     });
 
+    const podiumPanel = document.getElementById('podiumPanel');
+    const mobileMq = window.matchMedia('(max-width: 768px)');
+    if (mobileMq.matches) {
+      podiumPanel.classList.add('hidden');
+    }
+    mobileMq.addEventListener?.('change', (ev) => {
+      if (ev.matches) {
+        podiumPanel.classList.add('hidden');
+      } else {
+        podiumPanel.classList.remove('hidden');
+      }
+      this._renderPodium(this._getVisiblePlayers());
+    });
+
     document.getElementById('podiumToggleBtn').addEventListener('click', () => {
-      document.getElementById('podiumPanel').classList.toggle('hidden');
+      podiumPanel.classList.toggle('hidden');
+    });
+
+    document.getElementById('podiumCloseBtn')?.addEventListener('click', () => {
+      podiumPanel.classList.add('hidden');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && mobileMq.matches && !podiumPanel.classList.contains('hidden')) {
+        podiumPanel.classList.add('hidden');
+      }
     });
 
     document.getElementById('demoToggleBtn').addEventListener('click', (e) => {
@@ -506,7 +530,9 @@ class LiveSkyBoard {
 
   _refreshQr() {
     const url = getJoinUrl(this.room);
-    document.getElementById('roomPillBtn').textContent = `Oda: ${this.room}`;
+    const roomLabel = document.getElementById('roomCodeLabel');
+    if (roomLabel) roomLabel.textContent = this.room;
+    else document.getElementById('roomPillBtn').textContent = `Oda: ${this.room}`;
     document.getElementById('podiumRoomLabel').textContent = this.room;
     document.getElementById('inlineQrUrl').textContent = url;
     document.getElementById('modalQrUrl').textContent = url;
@@ -656,7 +682,16 @@ class LiveSkyBoard {
     return lerp(this.h * 0.86, this.h * 0.12, clamp(normAlt, 0, 1));
   }
 
+  _isMobile() {
+    return this.w <= 768;
+  }
+
   _getSafeStarBounds() {
+    if (this._isMobile()) {
+      const leftMin = Math.min(this.w * 0.24, 92);
+      const rightMax = Math.max(leftMin + 40, this.w - 44);
+      return { leftMin, rightMax };
+    }
     const leftMin = Math.min(this.w * 0.20, 148);
     let rightMax = this.w - 86;
     const podium = document.getElementById('podiumPanel');
@@ -681,7 +716,9 @@ class LiveSkyBoard {
     const players = this._getVisiblePlayers();
     const seen = new Set();
 
-    document.getElementById('playerCountPill').textContent = `${players.length} Kurye`;
+    const countNumEl = document.getElementById('playerCountNum');
+    if (countNumEl) countNumEl.textContent = String(players.length);
+    else document.getElementById('playerCountPill').textContent = `${players.length} Kurye`;
     document.getElementById('emptyBanner').classList.toggle('hidden', players.length > 0);
 
     players.forEach((p) => {
@@ -736,10 +773,11 @@ class LiveSkyBoard {
       listEl.innerHTML = '<div class="podium-empty">QR kodu okutup oyuna katılanlar burada canlı parlayacak ✨</div>';
       return;
     }
+    const limit = window.matchMedia('(max-width: 768px)').matches ? 50 : 7;
     const sorted = players
       .slice()
       .sort((a, b) => Number(b.done) - Number(a.done) || b.stars - a.stars || b.alt - a.alt)
-      .slice(0, 7);
+      .slice(0, limit);
 
     listEl.innerHTML = sorted
       .map((p) => {
@@ -1373,8 +1411,18 @@ class LiveSkyBoard {
 
   _drawAltitudeScale(ctx, w, h) {
     ctx.save();
-    ctx.font = '700 11px "JetBrains Mono", monospace';
+    const isMobile = this._isMobile();
+    const compactLabels = w <= 480;
+    ctx.font = isMobile
+      ? '700 9.5px "JetBrains Mono", monospace'
+      : '700 11px "JetBrains Mono", monospace';
     ctx.textBaseline = 'middle';
+
+    const spineX = isMobile ? 10 : 16;
+    const pillX = isMobile ? 17 : 25;
+    const pillH = isMobile ? 18 : 20;
+    const padX = isMobile ? 6 : 8;
+    const lineStart = isMobile ? 62 : 96;
 
     // Subtle vertical spine connecting 0m -> 28.000m on left margin
     const yBottom = this._altToY(0);
@@ -1384,10 +1432,10 @@ class LiveSkyBoard {
     spineGrad.addColorStop(0.5, 'rgba(255, 232, 214, 0.35)');
     spineGrad.addColorStop(1, 'rgba(255, 244, 196, 0.48)');
     ctx.strokeStyle = spineGrad;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = isMobile ? 1.2 : 1.4;
     ctx.beginPath();
-    ctx.moveTo(16, yTop);
-    ctx.lineTo(16, yBottom);
+    ctx.moveTo(spineX, yTop);
+    ctx.lineTo(spineX, yBottom);
     ctx.stroke();
 
     for (const band of ALT_BANDS) {
@@ -1396,11 +1444,11 @@ class LiveSkyBoard {
       // Luminous node dot on vertical spine
       ctx.fillStyle = band.alt >= 0.64 ? '#78f5d4' : '#ffe8b6';
       ctx.beginPath();
-      ctx.arc(16, y, 3.1, 0, Math.PI * 2);
+      ctx.arc(spineX, y, isMobile ? 2.5 : 3.1, 0, Math.PI * 2);
       ctx.fill();
 
       // Whisper-thin dotted altitude guide line across the sky
-      const lineGrad = ctx.createLinearGradient(96, y, w - 24, y);
+      const lineGrad = ctx.createLinearGradient(lineStart, y, w - (isMobile ? 12 : 24), y);
       lineGrad.addColorStop(0, 'rgba(255, 255, 255, 0.20)');
       lineGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.11)');
       lineGrad.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
@@ -1408,40 +1456,45 @@ class LiveSkyBoard {
       ctx.setLineDash([3, 9]);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(96, y);
-      ctx.lineTo(w - 24, y);
+      ctx.moveTo(lineStart, y);
+      ctx.lineTo(w - (isMobile ? 12 : 24), y);
       ctx.stroke();
       ctx.setLineDash([]);
 
+      const displayLabel = compactLabels
+        ? band.label.replace('.000 m', 'k').replace('00 m', 'k').replace(' m', 'm')
+        : band.label;
+
       // Frosted obsidian micro-pill so altitude numbers are 100% legible over sunlit clouds & night sky
-      const textW = ctx.measureText(band.label).width;
-      const pillW = textW + 16;
-      const pillX = 25;
-      const pillY = y - 10;
+      const textW = ctx.measureText(displayLabel).width;
+      const pillW = textW + padX * 2;
+      const pillY = y - pillH / 2;
 
       ctx.fillStyle = 'rgba(7, 16, 40, 0.56)';
       ctx.strokeStyle = band.alt >= 0.64 ? 'rgba(120, 245, 212, 0.34)' : 'rgba(255, 238, 206, 0.32)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(pillX, pillY, pillW, 20, 10);
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH / 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#f8fbff';
-      ctx.fillText(band.label, pillX + 8, y + 0.5);
+      ctx.fillText(displayLabel, pillX + padX, y + 0.5);
     }
     ctx.restore();
   }
 
   _drawPlayerStars(ctx) {
     ctx.save();
+    const isMobile = this._isMobile();
+    const mobScale = isMobile ? (this.w <= 480 ? 0.80 : 0.88) : 1;
     for (const a of this.actors.values()) {
       const x = a.drawX ?? this._slotToSafeX(a.slotFrac ?? 0.5);
       const y = a.drawY ?? this._altToY(a.curAlt);
       const col = a.color || '#ffd166';
       const twinkle = 0.90 + 0.16 * Math.sin(this.time * 3.4 + a.phase);
       const boost = 1 + a.pulse * 0.45;
-      const r = (a.done ? 18 : 13.5) * twinkle * boost;
+      const r = (a.done ? 18 : 13.5) * twinkle * boost * mobScale;
 
       // 1. Shimmering stardust comet ribbon when ascending
       if (a.trail.length > 1) {
@@ -1551,10 +1604,13 @@ class LiveSkyBoard {
 
       // 4. Crisp High-Contrast Obsidian-Glass Name & Star Score Badge
       const label = `${a.done ? '👑 ' : ''}${a.name}  ★${a.stars}`;
-      ctx.font = '700 12.5px "Plus Jakarta Sans", sans-serif';
-      const tw = ctx.measureText(label).width + 20;
+      ctx.font = isMobile
+        ? '700 11px "Plus Jakarta Sans", sans-serif'
+        : '700 12.5px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(label).width + (isMobile ? 15 : 20);
+      const pillH = isMobile ? 22 : 25;
       const pillX = x - tw / 2;
-      const pillY = y + r * 1.25 + 6;
+      const pillY = y + r * 1.25 + (isMobile ? 4 : 6);
 
       ctx.save();
       ctx.shadowColor = 'rgba(4, 10, 28, 0.55)';
@@ -1564,7 +1620,7 @@ class LiveSkyBoard {
       ctx.strokeStyle = col + 'cc';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(pillX, pillY, tw, 25, 12.5);
+      ctx.roundRect(pillX, pillY, tw, pillH, pillH / 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -1572,7 +1628,7 @@ class LiveSkyBoard {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, pillY + 13);
+      ctx.fillText(label, x, pillY + pillH / 2 + 0.5);
       ctx.textAlign = 'left';
     }
     ctx.restore();

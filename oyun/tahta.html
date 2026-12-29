@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Bulut Kafesi — Canlı Sınıf Gökyüzü Tahtası</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -215,6 +215,20 @@
       text-transform: uppercase;
       color: rgba(186, 230, 253, 0.78);
       margin-bottom: 8px;
+    }
+
+    .podium-head-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .podium-close-btn {
+      display: none;
+    }
+
+    .hud-ico-only {
+      display: none;
     }
 
     .podium-list {
@@ -435,6 +449,215 @@
       height: 240px;
       border-radius: 12px;
     }
+
+    /* ======================== RESPONSIVE COMPACTION (NO CHANGE ON WIDE DESKTOP) ======================== */
+    @media (max-width: 960px) and (min-width: 769px) {
+      #qrToggleBtn .hud-label,
+      #podiumToggleBtn .hud-label,
+      #moreBtn .hud-label {
+        display: none;
+      }
+      #qrToggleBtn,
+      #podiumToggleBtn,
+      #moreBtn,
+      #fsBtn {
+        min-width: 38px;
+        padding: 0 11px;
+        justify-content: center;
+        gap: 0;
+      }
+    }
+
+    @media (max-width: 840px) and (min-width: 769px) {
+      .brand-label,
+      .count-label,
+      .room-prefix {
+        display: none;
+      }
+    }
+
+    /* ======================== MOBILE LAYOUT (<= 768px) ======================== */
+    @media (max-width: 768px) {
+      #qrToggleBtn,
+      .more-wrap,
+      #fsBtn {
+        display: none !important;
+      }
+
+      .board-hud {
+        top: max(10px, env(safe-area-inset-top));
+        left: max(10px, env(safe-area-inset-left));
+        right: max(10px, env(safe-area-inset-right));
+        gap: 6px;
+        align-items: center;
+      }
+
+      .hud-group {
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .glass-pill {
+        height: 36px;
+        padding: 0 11px;
+        font-size: 12.5px;
+        gap: 6px;
+      }
+
+      .mono {
+        font-size: 12px;
+      }
+
+      /* Mobile Fullscreen Window Leaderboard */
+      .podium-panel {
+        position: fixed;
+        inset: 0;
+        top: 0;
+        right: 0;
+        width: 100%;
+        height: 100dvh;
+        max-width: none;
+        border-radius: 0;
+        border: none;
+        padding: calc(max(16px, env(safe-area-inset-top)) + 4px)
+                 max(16px, env(safe-area-inset-right))
+                 max(20px, env(safe-area-inset-bottom))
+                 max(16px, env(safe-area-inset-left));
+        background: linear-gradient(180deg, rgba(7, 15, 38, 0.92) 0%, rgba(4, 10, 26, 0.96) 100%);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        transform: scale(1);
+        transition: opacity 0.22s ease, transform 0.22s ease;
+      }
+
+      .podium-panel.hidden {
+        opacity: 0;
+        transform: scale(0.96);
+        pointer-events: none;
+      }
+
+      .podium-head {
+        font-size: 13.5px;
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(186, 230, 253, 0.16);
+        gap: 10px;
+      }
+
+      .podium-close-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        border: 1px solid rgba(186, 230, 253, 0.32);
+        background: rgba(255, 255, 255, 0.10);
+        color: #f8fbff;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: background 0.15s ease, transform 0.15s ease;
+      }
+
+      .podium-close-btn:active {
+        transform: scale(0.92);
+        background: rgba(255, 255, 255, 0.20);
+      }
+
+      .podium-list {
+        flex: 1;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        gap: 9px;
+        padding-bottom: 12px;
+      }
+
+      .podium-row {
+        padding: 12px 14px;
+        border-radius: 16px;
+        font-size: 15px;
+        gap: 10px;
+      }
+
+      .podium-star-icon { font-size: 18px; }
+      .podium-alt { font-size: 12px; }
+      .podium-pts { font-size: 14px; }
+
+      .podium-empty {
+        margin: auto;
+        font-size: 14px;
+        max-width: 280px;
+      }
+
+      /* Mobile Empty Banner */
+      .empty-banner {
+        padding: 16px 18px;
+        border-radius: 22px;
+        gap: 8px;
+        width: min(88vw, 340px);
+      }
+
+      .empty-banner h2 { font-size: 18px; }
+      .empty-banner p { font-size: 12.5px; }
+      .qr-box { padding: 8px; border-radius: 14px; }
+      .qr-box canvas { width: 142px; height: 142px; }
+      .qr-url { font-size: 10.5px; }
+
+      /* Mobile Modals */
+      .qr-modal-card {
+        padding: 20px 18px;
+        border-radius: 24px;
+        width: min(92vw, 340px);
+      }
+      .room-input {
+        width: 100%;
+        max-width: 220px;
+      }
+    }
+
+    /* Shrink HUD text smoothly into compact icon badges as width gets narrower */
+    @media (max-width: 600px) {
+      .brand-label,
+      .count-label,
+      .room-prefix {
+        display: none;
+      }
+    }
+
+    @media (max-width: 480px) {
+      #podiumToggleBtn .hud-label {
+        display: none;
+      }
+      #podiumToggleBtn {
+        width: 36px;
+        padding: 0;
+        justify-content: center;
+        gap: 0;
+        font-size: 15px;
+      }
+      .glass-pill {
+        padding: 0 10px;
+      }
+    }
+
+    @media (max-width: 350px) {
+      #roomCodeLabel {
+        display: none;
+      }
+      #roomPillBtn .hud-ico-only {
+        display: inline;
+      }
+      #roomPillBtn {
+        width: 36px;
+        padding: 0;
+        justify-content: center;
+        gap: 0;
+      }
+    }
   </style>
 </head>
 <body>
@@ -444,17 +667,17 @@
     <div class="hud-group">
       <div class="glass-pill">
         <span class="status-dot" id="statusDot"></span>
-        <span>☕ Bulut Kafesi</span>
-        <span class="mono" id="playerCountPill" style="color:#78f5d4;">0 Kurye</span>
+        <span>☕<span class="hud-label brand-label"> Bulut Kafesi</span></span>
+        <span class="mono" id="playerCountPill" style="color:#78f5d4;"><span id="playerCountNum">0</span><span class="hud-label count-label"> Kurye</span></span>
       </div>
-      <button type="button" class="glass-pill mono" id="roomPillBtn" title="Oda kodunu değiştir">Oda: SINIF1</button>
+      <button type="button" class="glass-pill mono" id="roomPillBtn" title="Oda kodunu değiştir"><span class="hud-ico-only" aria-hidden="true">🏷️</span><span class="hud-label room-prefix">Oda: </span><span id="roomCodeLabel">SINIF1</span></button>
     </div>
 
     <div class="hud-group">
-      <button type="button" class="glass-pill" id="qrToggleBtn">📱 QR Göster</button>
-      <button type="button" class="glass-pill" id="podiumToggleBtn">🏆 Sıralama</button>
+      <button type="button" class="glass-pill" id="qrToggleBtn" aria-label="QR Göster"><span>📱</span><span class="hud-label">QR Göster</span></button>
+      <button type="button" class="glass-pill" id="podiumToggleBtn" aria-label="Sıralama"><span>🏆</span><span class="hud-label">Sıralama</span></button>
       <div class="more-wrap">
-        <button type="button" class="glass-pill" id="moreBtn" aria-expanded="false">⋯ Daha Fazla</button>
+        <button type="button" class="glass-pill" id="moreBtn" aria-expanded="false" aria-label="Daha Fazla"><span>⋯</span><span class="hud-label">Daha Fazla</span></button>
         <div class="more-menu hidden" id="moreMenu" role="menu">
           <button type="button" class="more-item" id="demoToggleBtn" role="menuitem">
             <span>✨ Demo Önizleme</span>
@@ -472,7 +695,10 @@
   <aside class="podium-panel" id="podiumPanel">
     <div class="podium-head">
       <span>🏆 Gökyüzü Sıralaması</span>
-      <span id="podiumRoomLabel">SINIF1</span>
+      <span class="podium-head-right">
+        <span id="podiumRoomLabel">SINIF1</span>
+        <button type="button" class="podium-close-btn" id="podiumCloseBtn" aria-label="Sıralamayı kapat">✕</button>
+      </span>
     </div>
     <div class="podium-list" id="podiumList">
       <div class="podium-empty">QR kodu okutup oyuna katılanlar burada canlı parlayacak ✨</div>
@@ -526,6 +752,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=9"></script>
+  <script type="module" src="./js/tahta.js?v=10"></script>
 </body>
 </html>
