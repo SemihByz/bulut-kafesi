@@ -435,6 +435,7 @@ class LiveSkyBoard {
     const submitPass = () => {
       if (passInput.value === 'bulut123') {
         this.moreUnlocked = true;
+        document.body.classList.add('admin-unlocked');
         passErr.textContent = '';
         passInput.value = '';
         passModal.classList.add('hidden');

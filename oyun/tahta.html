@@ -225,7 +225,7 @@
 
     .podium-row {
       display: grid;
-      grid-template-columns: 18px 1fr auto auto auto;
+      grid-template-columns: 18px 1fr auto auto;
       align-items: center;
       gap: 7px;
       padding: 6px 8px;
@@ -235,7 +235,12 @@
       font-weight: 700;
     }
 
+    body.admin-unlocked .podium-row {
+      grid-template-columns: 18px 1fr auto auto auto;
+    }
+
     .podium-kick {
+      display: none;
       border: none;
       background: rgba(239, 68, 68, 0.16);
       color: #fca5a5;
@@ -245,12 +250,15 @@
       font-size: 11px;
       font-weight: 800;
       cursor: pointer;
-      display: inline-flex;
       align-items: center;
       justify-content: center;
       padding: 0;
       opacity: 0.68;
       transition: opacity 0.15s ease, background 0.15s ease;
+    }
+
+    body.admin-unlocked .podium-kick {
+      display: inline-flex;
     }
 
     .podium-kick:hover {
@@ -518,6 +526,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=8"></script>
+  <script type="module" src="./js/tahta.js?v=9"></script>
 </body>
 </html>
