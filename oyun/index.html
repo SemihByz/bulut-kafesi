@@ -99,21 +99,20 @@
   <!-- 1-Line Gentle Nudge Toast -->
   <div class="micro-toast" id="microToast" role="status" aria-live="polite"></div>
 
-  <!-- Shareable Sky Passport Finale -->
-  <section class="finale-overlay hidden" id="finaleOverlay" aria-label="Yolculuk tamamlandı">
-    <div class="passport-shell">
-      <canvas class="passport-canvas" id="passportCanvas"></canvas>
-      <div class="passport-name-row">
-        <input type="text" class="passport-input" id="pilotNameInput" maxlength="20" placeholder="Adını pasaporta yaz (isteğe bağlı)..." />
+  <!-- Live Classroom Board / Leaderboard Overlay (non-destructive, sits above active game) -->
+  <section class="finale-overlay hidden" id="finaleOverlay" aria-label="Canlı sıralama tahtası">
+    <div class="finale-board-shell">
+      <div class="finale-topbar">
+        <span class="finale-title">🏆 Canlı Sıralama</span>
+        <div class="finale-actions">
+          <button type="button" class="finale-btn levels" id="finaleLevelsBtn">☰ Bölümler</button>
+          <button type="button" class="finale-btn close" id="finaleCloseBtn">✕ Oyuna Dön</button>
+        </div>
       </div>
-      <div class="passport-actions">
-        <button type="button" class="pass-btn primary" id="copyCodeBtn">📋 Kodu Kopyala</button>
-        <button type="button" class="pass-btn" id="downloadCardBtn">⬇️ Kartı İndir</button>
-      </div>
-      <button type="button" class="pass-replay" id="replayBtn">↻ 0 m'den Tekrar Uç</button>
+      <iframe class="finale-board-frame" id="finaleBoardFrame" title="Bulut Kafesi Canlı Sıralama Tahtası" allow="fullscreen"></iframe>
     </div>
   </section>
 
-  <script type="module" src="./js/game.js?v=6"></script>
+  <script type="module" src="./js/game.js?v=9"></script>
 </body>
 </html>

@@ -432,6 +432,39 @@ body.sky-dark .alt-star.earned {
   white-space: nowrap;
 }
 
+.alt-pop-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: currentColor;
+  opacity: 0.14;
+}
+
+.alt-pop-board {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22) 0%, rgba(16, 185, 129, 0.22) 100%);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.alt-pop-board:hover {
+  filter: brightness(1.08);
+}
+
+.alt-pop-board:active {
+  transform: scale(0.97);
+}
+
 /* ======================== IN-FLOW READABLE QUESTION PLAQUE ======================== */
 /* Placed in normal flex flow inside .stage-world -> mathematically ZERO overlap with islands! */
 .whisper-bar {
@@ -1783,19 +1816,18 @@ body.sky-dark .drop-slot {
   transform: translateX(-50%) translateY(0);
 }
 
-/* ======================== FINALE PASSPORT MODAL ======================== */
+/* ======================== LIVE TAHTA OVERLAY (NON-DESTRUCTIVE FINALE) ======================== */
 .finale-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 75;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  background: rgba(6, 12, 32, 0.42);
+  flex-direction: column;
+  padding: 0;
+  background: rgba(6, 12, 32, 0.72);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  transition: opacity 0.45s ease;
+  transition: opacity 0.35s ease;
 }
 
 .finale-overlay.hidden {
@@ -1803,83 +1835,74 @@ body.sky-dark .drop-slot {
   pointer-events: none;
 }
 
-.passport-shell {
-  width: min(92vw, 390px);
+.finale-board-shell {
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  background: #081234;
+}
+
+.finale-topbar {
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 18px;
-  border-radius: 26px;
-  background: rgba(14, 24, 56, 0.72);
-  border: 1px solid rgba(168, 232, 255, 0.34);
-  box-shadow: 0 24px 60px rgba(4, 10, 28, 0.55);
-  color: #f8fbff;
-  text-align: center;
-}
-
-.passport-canvas {
-  width: 100%;
-  height: auto;
-  border-radius: 18px;
-  box-shadow: 0 10px 28px rgba(4, 10, 28, 0.45);
-}
-
-.passport-name-row { width: 100%; display: flex; gap: 8px; }
-
-.passport-input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(186, 230, 253, 0.32);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-family: var(--font-body);
-  font-size: 13.5px;
-  font-weight: 600;
-  outline: none;
-}
-
-.passport-input::placeholder { color: rgba(226, 242, 255, 0.55); }
-
-.passport-actions {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  justify-content: space-between;
   gap: 8px;
+  padding: calc(max(10px, env(safe-area-inset-top))) 12px 10px;
+  background: linear-gradient(180deg, rgba(10, 22, 54, 0.96) 0%, rgba(7, 15, 38, 0.94) 100%);
+  border-bottom: 1px solid rgba(186, 230, 253, 0.24);
+  z-index: 2;
 }
 
-.pass-btn {
-  padding: 11px 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(186, 230, 253, 0.34);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+.finale-title {
   font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 13px;
-  cursor: pointer;
-  transition: transform 0.15s ease;
+  font-weight: 800;
+  font-size: 14px;
+  color: #f8fbff;
+  white-space: nowrap;
 }
 
-.pass-btn.primary {
+.finale-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.finale-btn {
+  border: 1px solid rgba(186, 230, 253, 0.34);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.2s ease;
+}
+
+.finale-btn.levels {
+  background: rgba(56, 189, 248, 0.18);
+  color: #bae6fd;
+}
+
+.finale-btn.close {
   background: linear-gradient(135deg, #2dd4bf 0%, #3b82f6 100%);
-  border-color: rgba(255, 255, 255, 0.65);
+  border-color: rgba(255, 255, 255, 0.7);
   color: #061428;
 }
 
-.pass-btn:active { transform: scale(0.96); }
+.finale-btn:active {
+  transform: scale(0.95);
+}
 
-.pass-replay {
-  background: none;
-  border: none;
-  color: rgba(224, 242, 254, 0.78);
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 12.5px;
-  cursor: pointer;
-  padding: 4px 10px;
+.finale-board-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #081234;
 }
 
 @media (max-width: 420px) {

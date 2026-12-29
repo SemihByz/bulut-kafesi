@@ -10,7 +10,6 @@ import { SkyWorldEngine } from './sky-engine.js';
 import { skyAudio } from './audio.js';
 import { ART } from './art.js';
 import { LEVELS } from './levels.js';
-import { renderPassportCanvas } from './passport.js';
 import {
   STAR_COLORS,
   PlayerPresenceSession,
@@ -82,8 +81,9 @@ class BulutKafesiGame {
     this.ascentName = $('#ascentName');
     this.microToast = $('#microToast');
     this.finaleOverlay = $('#finaleOverlay');
-    this.passportCanvas = $('#passportCanvas');
-    this.pilotNameInput = $('#pilotNameInput');
+    this.finaleBoardFrame = $('#finaleBoardFrame');
+    this.finaleCloseBtn = $('#finaleCloseBtn');
+    this.finaleLevelsBtn = $('#finaleLevelsBtn');
 
     this.progress = this._loadProgress();
     this.currentLevelIdx = 0;
@@ -146,7 +146,6 @@ class BulutKafesiGame {
     const prev = $('#introIslandPreview');
     if (prev) prev.innerHTML = ART.cafeIsland;
     if (this.progress.pilotName) {
-      this.pilotNameInput.value = this.progress.pilotName;
       if (this.lobbyNameInput) this.lobbyNameInput.value = this.progress.pilotName;
     }
     if (this.progress.starColor && STAR_COLORS.some((c) => c.hex === this.progress.starColor)) {
@@ -233,40 +232,16 @@ class BulutKafesiGame {
 
     document.addEventListener('click', () => this.altPopover.classList.add('hidden'));
 
-    this.pilotNameInput.addEventListener('input', () => {
-      this.progress.pilotName = this.pilotNameInput.value;
-      this._saveProgress();
-      this._refreshPassport();
-    });
-
-    $('#copyCodeBtn').addEventListener('click', async () => {
-      const text = `☕ Bulut Kafesi: Gökyüzü Kuryesi — ${this.currentCode} (28.000 m!)`;
-      try {
-        await navigator.clipboard.writeText(text);
-        this.showToast('Skor kodu kopyalandı! ✨');
-      } catch (_) {
-        this.showToast(this.currentCode);
-      }
-      skyAudio.play('snap');
-      skyAudio.haptic(12);
-    });
-
-    $('#downloadCardBtn').addEventListener('click', () => {
-      const link = document.createElement('a');
-      link.download = 'bulut-kafesi-pasaport.png';
-      link.href = this.passportCanvas.toDataURL('image/png');
-      link.click();
-      skyAudio.play('pickup');
-      this.showToast('Pasaport kartı indirildi! 🪪');
-    });
-
-    $('#replayBtn').addEventListener('click', () => {
+    this.finaleCloseBtn?.addEventListener('click', () => {
       this.finaleOverlay.classList.add('hidden');
-      this.startTime = Date.now();
-      this.totalMistakes = 0;
-      this.starsByLevel = LEVELS.map(() => 0);
-      this._renderScoreHud(false);
-      this.goToLevel(0, true);
+      skyAudio.play('pickup');
+    });
+
+    this.finaleLevelsBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.finaleOverlay.classList.add('hidden');
+      this.altPopover.classList.remove('hidden');
+      skyAudio.play('pickup');
     });
 
     window.addEventListener('pointermove', (e) => this._onPointerMove(e), { passive: false });
@@ -343,7 +318,6 @@ class BulutKafesiGame {
     if (this.onlineMode) {
       this.progress.pilotName = chosenName;
       this.progress.starColor = this.playerColor;
-      this.pilotNameInput.value = chosenName;
       this._saveProgress();
     }
 
@@ -408,6 +382,14 @@ class BulutKafesiGame {
       return `<span class="alt-dot ${cls}"></span>`;
     }).join('');
 
+    const boardBtnHtml = `
+      <div class="alt-pop-divider"></div>
+      <button type="button" class="alt-pop-board" id="altOpenBoardBtn">
+        <span>🏆 Canlı Sıralama</span>
+        <span class="alt-pop-m">Tahta →</span>
+      </button>
+    `;
+
     this.altPopover.innerHTML = LEVELS.map((l, idx) => {
       const unlocked = idx <= Math.max(this.progress.unlocked, activeIdx);
       const best = Math.max(this.starsByLevel[idx] || 0, this.progress.stars[idx] || 0);
@@ -421,7 +403,13 @@ class BulutKafesiGame {
           <span class="alt-pop-m">${l.altitudeLabel}</span>
         </button>
       `;
-    }).join('');
+    }).join('') + boardBtnHtml;
+
+    $('#altOpenBoardBtn', this.altPopover)?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.altPopover.classList.add('hidden');
+      this._openFinalePassport();
+    });
 
     $$('[data-jump]', this.altPopover).forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -1348,21 +1336,20 @@ class BulutKafesiGame {
   }
 
   _openFinalePassport() {
-    this._refreshPassport();
+    if (!this.progress.finishedOnce) {
+      this.progress.finishedOnce = true;
+      this._saveProgress();
+      this._renderAltitudeHud(this.currentLevelIdx);
+    }
+    if (this.finaleBoardFrame) {
+      const room = encodeURIComponent(this.roomCode || 'SINIF1');
+      const targetUrl = `./tahta.html?room=${room}`;
+      if (!this.finaleBoardFrame.dataset.loadedRoom || this.finaleBoardFrame.dataset.loadedRoom !== room) {
+        this.finaleBoardFrame.src = targetUrl;
+        this.finaleBoardFrame.dataset.loadedRoom = room;
+      }
+    }
     this.finaleOverlay.classList.remove('hidden');
-  }
-
-  _refreshPassport() {
-    const maxStars = LEVELS.length * 3;
-    const totalStars = this._getCurrentTotalStars();
-    const elapsedMs = Math.max(15000, Date.now() - (this.startTime || Date.now() - 90000));
-    this.currentCode = renderPassportCanvas(this.passportCanvas, {
-      name: this.pilotNameInput.value || this.progress.pilotName || 'Gökyüzü Kuryesi',
-      stars: Math.min(maxStars, Math.max(LEVELS.length, totalStars)),
-      maxStars,
-      elapsedMs,
-      mistakes: this.totalMistakes,
-    });
   }
 
   /* ==================== TRAY & INSTANT-SPAWN 2.5D DRAG-AND-DROP ==================== */
