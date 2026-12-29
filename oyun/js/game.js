@@ -16,7 +16,7 @@ import {
   PlayerPresenceSession,
   getRoomFromUrl,
   sanitizeRoomCode,
-} from './realtime.js?v=4';
+} from './realtime.js?v=5';
 
 const STORAGE_KEY = 'bulut_kafesi_progress_v4';
 
@@ -64,7 +64,7 @@ class BulutKafesiGame {
     this.liveChipTxt = $('#liveChipTxt');
     this.lobbyNameInput = $('#lobbyNameInput');
     this.lobbyStarPreview = $('#lobbyStarPreview');
-    this.lobbyRoomBtn = $('#lobbyRoomBtn');
+    this.lobbyRoomInput = $('#lobbyRoomInput');
     this.lobbyOnlineFields = $('#lobbyOnlineFields');
     this.starColorRow = $('#starColorRow');
     this.hintCooldownUntil = 0;
@@ -152,8 +152,8 @@ class BulutKafesiGame {
     if (this.progress.starColor && STAR_COLORS.some((c) => c.hex === this.progress.starColor)) {
       this.playerColor = this.progress.starColor;
     }
-    if (this.lobbyRoomBtn) {
-      this.lobbyRoomBtn.textContent = this.roomCode;
+    if (this.lobbyRoomInput) {
+      this.lobbyRoomInput.value = this.roomCode;
     }
     this._renderStarSwatches();
     this._applyStarColorPreview();
@@ -196,11 +196,16 @@ class BulutKafesiGame {
     $('#startBtn').addEventListener('click', () => this.startGame());
     $('#modeOnlineBtn')?.addEventListener('click', () => this._setOnlineMode(true));
     $('#modeSoloBtn')?.addEventListener('click', () => this._setOnlineMode(false));
-    this.lobbyRoomBtn?.addEventListener('click', () => {
-      const entered = window.prompt('Sınıf Oda Kodu:', this.roomCode);
-      if (entered && entered.trim()) {
-        this.roomCode = sanitizeRoomCode(entered);
-        this.lobbyRoomBtn.textContent = this.roomCode;
+    this.lobbyRoomInput?.addEventListener('change', () => {
+      this.roomCode = sanitizeRoomCode(this.lobbyRoomInput.value);
+      this.lobbyRoomInput.value = this.roomCode;
+    });
+    this.lobbyRoomInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.roomCode = sanitizeRoomCode(this.lobbyRoomInput.value);
+        this.lobbyRoomInput.value = this.roomCode;
+        this.startGame();
       }
     });
     this.lobbyNameInput?.addEventListener('keydown', (e) => {
@@ -329,6 +334,10 @@ class BulutKafesiGame {
 
   startGame() {
     if (this.started) return;
+    if (this.lobbyRoomInput) {
+      this.roomCode = sanitizeRoomCode(this.lobbyRoomInput.value);
+      this.lobbyRoomInput.value = this.roomCode;
+    }
     const rawName = (this.lobbyNameInput?.value || this.progress.pilotName || '').trim();
     const chosenName = rawName || `Kurye-${Math.floor(10 + Math.random() * 89)}`;
     if (this.onlineMode) {

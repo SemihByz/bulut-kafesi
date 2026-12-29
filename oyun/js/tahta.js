@@ -12,8 +12,8 @@ import {
   getRoomFromUrl,
   getJoinUrl,
   sanitizeRoomCode,
-} from './realtime.js?v=4';
-import { renderQrToCanvas } from './qr.js?v=4';
+} from './realtime.js?v=5';
+import { renderQrToCanvas } from './qr.js?v=5';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },
@@ -50,6 +50,9 @@ class LiveSkyBoard {
     this.room = getRoomFromUrl();
     this.watcher = new BoardPresenceWatcher();
     this.realPlayers = [];
+    this.kickedIds = new Map();
+    this.kickEpoch = 0;
+    this._loadKickState(this.room);
     this.demoActive = false;
     this.demoPlayers = [];
     this.demoTickTimer = null;
@@ -164,13 +167,51 @@ class LiveSkyBoard {
   _bindUi() {
     window.addEventListener('resize', () => this.resize(), { passive: true });
 
-    document.getElementById('roomPillBtn').addEventListener('click', () => {
-      const next = window.prompt('Yeni Sınıf Oda Kodu:', this.room);
-      if (next && next.trim()) {
-        this.room = sanitizeRoomCode(next);
+    // In-page Room Switcher Modal (works inside iframes, fullscreen, and mobile — never uses blocked window.prompt!)
+    const roomModal = document.getElementById('roomModal');
+    const roomInput = document.getElementById('roomCodeInput');
+    const applyRoom = (raw) => {
+      const next = sanitizeRoomCode(raw);
+      roomModal.classList.add('hidden');
+      if (next !== this.room) {
+        this.room = next;
+        this.realPlayers = [];
+        this.actors.clear();
+        this._loadKickState(this.room);
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set('oda', this.room);
+          window.history.replaceState(null, '', u.toString());
+        } catch (_) {}
         this._refreshQr();
+        this._syncActors();
         this._connectRoom(this.room);
       }
+    };
+
+    document.getElementById('roomPillBtn').addEventListener('click', () => {
+      roomInput.value = this.room;
+      roomModal.classList.remove('hidden');
+      setTimeout(() => {
+        roomInput.focus();
+        roomInput.select();
+      }, 30);
+    });
+    document.getElementById('roomModalCancel').addEventListener('click', () => roomModal.classList.add('hidden'));
+    document.getElementById('roomModalSave').addEventListener('click', () => applyRoom(roomInput.value));
+    roomInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') applyRoom(roomInput.value);
+      else if (e.key === 'Escape') roomModal.classList.add('hidden');
+    });
+    roomModal.addEventListener('click', (e) => {
+      if (e.target === roomModal) roomModal.classList.add('hidden');
+    });
+    roomModal.querySelectorAll('[data-preset-room]').forEach((btn) => {
+      btn.addEventListener('click', () => applyRoom(btn.dataset.presetRoom));
+    });
+    document.getElementById('roomRandomBtn').addEventListener('click', () => {
+      const rnd = `ODA${Math.floor(100 + Math.random() * 899)}`;
+      applyRoom(rnd);
     });
 
     const modal = document.getElementById('qrModal');
@@ -236,9 +277,17 @@ class LiveSkyBoard {
         dot.classList.toggle('error', st === 'error');
       },
       onPlayers: (players) => {
-        this.realPlayers = players;
-        // If a real student joins, auto-turn off demo preview so only real students fly!
-        if (players.length > 0 && this.demoActive) {
+        // Filter out any kicked/stale/legacy-cached players so they NEVER pop back!
+        const filtered = players.filter((p) => {
+          const hasJoinedAt = Boolean(p.joinedAt);
+          const sessionTs = hasJoinedAt ? p.joinedAt : (p.ts || 0);
+          if (this.kickEpoch > 0 && sessionTs <= this.kickEpoch) return false;
+          const indivKick = this.kickedIds.get(p.id);
+          if (indivKick && (!hasJoinedAt || sessionTs <= indivKick)) return false;
+          return true;
+        });
+        this.realPlayers = filtered;
+        if (filtered.length > 0 && this.demoActive) {
           this._stopDemo();
         }
         this._syncActors();
@@ -253,12 +302,60 @@ class LiveSkyBoard {
     if (tag) tag.textContent = this.demoActive ? 'Açık' : 'Kapalı';
   }
 
+  _kickKey(room) {
+    return `bulut_tahta_kicks_v1_${room}`;
+  }
+
+  _loadKickState(room) {
+    this.kickedIds = new Map();
+    this.kickEpoch = 0;
+    try {
+      const raw = localStorage.getItem(this._kickKey(room));
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      this.kickEpoch = Number(data.epoch) || 0;
+      if (Array.isArray(data.ids)) {
+        for (const [id, ts] of data.ids) this.kickedIds.set(id, ts);
+      }
+    } catch (_) {}
+  }
+
+  _saveKickState() {
+    try {
+      localStorage.setItem(
+        this._kickKey(this.room),
+        JSON.stringify({ epoch: this.kickEpoch, ids: Array.from(this.kickedIds.entries()).slice(-100) })
+      );
+    } catch (_) {}
+  }
+
   async _kickAllPlayers() {
     if (this.demoActive) this._stopDemo();
+    const cutoff = Date.now() + 1500;
+    this.kickEpoch = cutoff;
+    for (const p of this.realPlayers) {
+      this.kickedIds.set(p.id, cutoff);
+    }
+    this._saveKickState();
     await this.watcher.kickAll();
-    // Clear current board immediately; any remaining clients auto-disconnect via kick_all broadcast
     this.realPlayers = [];
     this.actors.clear();
+    this._syncActors();
+  }
+
+  async _kickOnePlayer(playerId) {
+    if (!playerId) return;
+    if (this.demoActive) {
+      this.demoPlayers = this.demoPlayers.filter((p) => p.id !== playerId);
+      this._syncActors();
+      return;
+    }
+    const cutoff = Date.now() + 1500;
+    this.kickedIds.set(playerId, cutoff);
+    this._saveKickState();
+    await this.watcher.kickAll(playerId);
+    this.realPlayers = this.realPlayers.filter((p) => p.id !== playerId);
+    this.actors.delete(playerId);
     this._syncActors();
   }
 
@@ -412,10 +509,18 @@ class LiveSkyBoard {
             <span class="podium-name">${this._escapeHtml(p.name)}</span>
             <span class="podium-alt">${band.label}</span>
             <span class="podium-pts">★ ${p.stars}</span>
+            <button type="button" class="podium-kick" data-kick-id="${this._escapeHtml(p.id)}" title="Bu oyuncuyu odadan çıkar">✕</button>
           </div>
         `;
       })
       .join('');
+
+    listEl.querySelectorAll('[data-kick-id]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._kickOnePlayer(btn.dataset.kickId);
+      });
+    });
   }
 
   _escapeHtml(str) {
