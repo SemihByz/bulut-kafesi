@@ -1351,7 +1351,7 @@ class BulutKafesiGame {
     }
     if (this.finaleBoardFrame) {
       const room = encodeURIComponent(this.roomCode || 'SINIF1');
-      const targetUrl = `./tahta.html?oda=${room}&v=13`;
+      const targetUrl = `./tahta.html?oda=${room}&v=14`;
       if (!this.finaleBoardFrame.dataset.loadedRoom || this.finaleBoardFrame.dataset.loadedRoom !== room) {
         this.finaleBoardFrame.src = targetUrl;
         this.finaleBoardFrame.dataset.loadedRoom = room;

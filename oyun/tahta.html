@@ -87,6 +87,12 @@
       transform: scale(0.95);
     }
 
+    button.glass-pill.active {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.28) 0%, rgba(10, 32, 62, 0.84) 100%);
+      border-color: rgba(120, 245, 212, 0.62);
+      color: #a7f3d0;
+    }
+
     .status-dot {
       width: 9px;
       height: 9px;
@@ -181,12 +187,28 @@
       color: #fecaca;
     }
 
-    /* Compact Live Podium / Leaderboard (Right Edge) */
-    .podium-panel {
+    /* Right-Edge Docked Column: Live Podium + Independent Toggleable QR Block */
+    .right-column {
       position: fixed;
       top: 68px;
       right: 18px;
       width: min(264px, 72vw);
+      max-height: calc(100dvh - 84px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .podium-panel {
+      pointer-events: auto;
+      position: relative;
+      width: 100%;
+      flex: 0 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
       padding: 13px 14px;
       border-radius: 22px;
       background: linear-gradient(180deg, rgba(8, 18, 44, 0.64) 0%, rgba(6, 13, 34, 0.76) 100%);
@@ -194,14 +216,112 @@
       box-shadow: 0 18px 40px rgba(4, 10, 28, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      z-index: 15;
       transition: opacity 0.25s ease, transform 0.25s ease;
     }
 
     .podium-panel.hidden {
-      opacity: 0;
-      transform: translateX(18px);
-      pointer-events: none;
+      display: none;
+    }
+
+    .side-qr-card {
+      pointer-events: auto;
+      width: 100%;
+      flex-shrink: 0;
+      padding: 12px 14px 13px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(8, 18, 44, 0.68) 0%, rgba(6, 13, 34, 0.80) 100%);
+      border: 1px solid rgba(206, 236, 255, 0.26);
+      box-shadow: 0 18px 40px rgba(4, 10, 28, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      text-align: center;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .side-qr-card.hidden {
+      display: none;
+    }
+
+    .side-qr-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(186, 230, 253, 0.82);
+    }
+
+    .side-qr-close {
+      border: none;
+      background: rgba(255, 255, 255, 0.10);
+      color: rgba(248, 251, 255, 0.86);
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .side-qr-close:hover {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    .side-qr-close:active {
+      transform: scale(0.92);
+    }
+
+    .side-qr-box {
+      padding: 9px;
+      border-radius: 16px;
+      background: #ffffff;
+      box-shadow: 0 10px 24px rgba(4, 10, 28, 0.36);
+      cursor: zoom-in;
+      transition: transform 0.16s ease;
+    }
+
+    .side-qr-box:hover {
+      transform: scale(1.03);
+    }
+
+    .side-qr-box canvas {
+      display: block;
+      width: min(176px, 44vw);
+      height: min(176px, 44vw);
+    }
+
+    .side-qr-url {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      color: #78f5d4;
+      word-break: break-all;
+      line-height: 1.35;
+      opacity: 0.92;
+    }
+
+    @media (max-height: 760px) and (min-width: 769px) {
+      .side-qr-box canvas {
+        width: 146px;
+        height: 146px;
+      }
+      .side-qr-card {
+        padding: 10px 12px;
+        gap: 7px;
+      }
     }
 
     .podium-head {
@@ -235,6 +355,8 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      overflow-y: auto;
+      min-height: 0;
     }
 
     .podium-row {
@@ -499,10 +621,21 @@
 
       .glass-pill,
       .podium-panel,
+      .side-qr-card,
       .more-menu,
       .empty-banner {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
+      }
+
+      .right-column {
+        position: static;
+        width: auto;
+        max-height: none;
+      }
+
+      .side-qr-card {
+        display: none !important;
       }
 
       .glass-pill {
@@ -543,6 +676,7 @@
       }
 
       .podium-panel.hidden {
+        display: flex;
         opacity: 0;
         transform: scale(0.96);
         pointer-events: none;
@@ -683,7 +817,7 @@
     </div>
 
     <div class="hud-group">
-      <button type="button" class="glass-pill" id="qrToggleBtn" aria-label="QR Göster"><span>📱</span><span class="hud-label">QR Göster</span></button>
+      <button type="button" class="glass-pill active" id="qrToggleBtn" aria-label="QR Göster / Gizle" aria-pressed="true"><span>📱</span><span class="hud-label">QR Göster</span></button>
       <button type="button" class="glass-pill" id="podiumToggleBtn" aria-label="Sıralama"><span>🏆</span><span class="hud-label">Sıralama</span></button>
       <div class="more-wrap">
         <button type="button" class="glass-pill" id="moreBtn" aria-expanded="false" aria-label="Daha Fazla"><span>⋯</span><span class="hud-label">Daha Fazla</span></button>
@@ -701,18 +835,31 @@
     </div>
   </header>
 
-  <aside class="podium-panel" id="podiumPanel">
-    <div class="podium-head">
-      <span>🏆 Gökyüzü Sıralaması</span>
-      <span class="podium-head-right">
-        <span id="podiumRoomLabel">SINIF1</span>
-        <button type="button" class="podium-close-btn" id="podiumCloseBtn" aria-label="Sıralamayı kapat">✕</button>
-      </span>
-    </div>
-    <div class="podium-list" id="podiumList">
-      <div class="podium-empty">QR kodu okutup oyuna katılanlar burada canlı parlayacak ✨</div>
-    </div>
-  </aside>
+  <div class="right-column" id="rightColumn">
+    <aside class="podium-panel" id="podiumPanel">
+      <div class="podium-head">
+        <span>🏆 Gökyüzü Sıralaması</span>
+        <span class="podium-head-right">
+          <span id="podiumRoomLabel">SINIF1</span>
+          <button type="button" class="podium-close-btn" id="podiumCloseBtn" aria-label="Sıralamayı kapat">✕</button>
+        </span>
+      </div>
+      <div class="podium-list" id="podiumList">
+        <div class="podium-empty">QR kodu okutup oyuna katılanlar burada canlı parlayacak ✨</div>
+      </div>
+    </aside>
+
+    <aside class="side-qr-card" id="sideQrCard" aria-label="Hızlı QR Katılım">
+      <div class="side-qr-head">
+        <span>📱 QR İle Katıl</span>
+        <button type="button" class="side-qr-close" id="sideQrCloseBtn" title="QR panelini gizle" aria-label="QR panelini gizle">✕</button>
+      </div>
+      <div class="side-qr-box" id="sideQrZoomBtn" title="Büyütmek için tıkla">
+        <canvas id="sideQrCanvas"></canvas>
+      </div>
+      <div class="side-qr-url" id="sideQrUrl"></div>
+    </aside>
+  </div>
 
   <section class="empty-banner hidden" id="emptyBanner">
     <h2>Gökyüzüne Katıl! ✨</h2>
@@ -761,6 +908,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=13"></script>
+  <script type="module" src="./js/tahta.js?v=14"></script>
 </body>
 </html>

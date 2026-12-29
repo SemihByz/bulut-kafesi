@@ -580,7 +580,25 @@ class LiveSkyBoard {
     });
 
     const modal = document.getElementById('qrModal');
-    document.getElementById('qrToggleBtn').addEventListener('click', () => modal.classList.remove('hidden'));
+    const qrToggleBtn = document.getElementById('qrToggleBtn');
+    const sideQrCard = document.getElementById('sideQrCard');
+    const syncQrBtnState = () => {
+      const open = Boolean(sideQrCard && !sideQrCard.classList.contains('hidden'));
+      qrToggleBtn?.classList.toggle('active', open);
+      qrToggleBtn?.setAttribute('aria-pressed', String(open));
+    };
+    const toggleSideQr = (forceOpen) => {
+      if (!sideQrCard) return;
+      const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : sideQrCard.classList.contains('hidden');
+      sideQrCard.classList.toggle('hidden', !nextOpen);
+      syncQrBtnState();
+      this._recomputeActorLayouts();
+    };
+    syncQrBtnState();
+
+    qrToggleBtn?.addEventListener('click', () => toggleSideQr());
+    document.getElementById('sideQrCloseBtn')?.addEventListener('click', () => toggleSideQr(false));
+    document.getElementById('sideQrZoomBtn')?.addEventListener('click', () => modal.classList.remove('hidden'));
     document.getElementById('qrModalClose').addEventListener('click', () => modal.classList.add('hidden'));
     modal.addEventListener('click', (e) => {
       if (e.target === modal) modal.classList.add('hidden');
@@ -699,7 +717,11 @@ class LiveSkyBoard {
     document.getElementById('podiumRoomLabel').textContent = this.room;
     document.getElementById('inlineQrUrl').textContent = url;
     document.getElementById('modalQrUrl').textContent = url;
+    const sideQrUrlEl = document.getElementById('sideQrUrl');
+    if (sideQrUrlEl) sideQrUrlEl.textContent = url;
     renderQrToCanvas(document.getElementById('inlineQrCanvas'), url, 190);
+    const sideQrCanvas = document.getElementById('sideQrCanvas');
+    if (sideQrCanvas) renderQrToCanvas(sideQrCanvas, url, 190);
     renderQrToCanvas(document.getElementById('modalQrCanvas'), url, 260);
   }
 
@@ -857,11 +879,13 @@ class LiveSkyBoard {
     }
     const leftMin = Math.min(this.w * 0.20, 148);
     let rightMax = this.w - 86;
-    const podium = document.getElementById('podiumPanel');
-    if (podium && !podium.classList.contains('hidden')) {
-      const rect = podium.getBoundingClientRect();
-      if (rect.width > 0) {
-        rightMax = Math.min(rightMax, rect.left - 88);
+    for (const id of ['podiumPanel', 'sideQrCard']) {
+      const panel = document.getElementById(id);
+      if (panel && !panel.classList.contains('hidden')) {
+        const rect = panel.getBoundingClientRect();
+        if (rect.width > 0) {
+          rightMax = Math.min(rightMax, rect.left - 88);
+        }
       }
     }
     if (rightMax < leftMin + 60) {
