@@ -149,7 +149,7 @@ body.sky-dark .score-star {
 
 @keyframes scoreBump {
   0% { transform: scale(1); }
-  50% { transform: scale(1.18); box-shadow: 0 0 0 7px rgba(255, 209, 102, 0.35), var(--glass-shadow); }
+  50% { transform: scale(1.18); }
   100% { transform: scale(1); }
 }
 
@@ -338,8 +338,8 @@ body.sky-dark .alt-dot.active {
 }
 
 @keyframes gentlePulse {
-  0%, 100% { box-shadow: var(--glass-shadow), 0 0 0 0 rgba(255, 132, 92, 0.45); }
-  50% { box-shadow: var(--glass-shadow), 0 0 0 9px rgba(255, 132, 92, 0); }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.07); opacity: 0.88; }
 }
 
 /* Compact Altitude Jump Popover */
@@ -1564,8 +1564,8 @@ body.sky-dark .drop-slot {
 }
 
 @keyframes hazardPulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45); }
-  50% { transform: scale(1.04); box-shadow: 0 0 0 10px rgba(248, 113, 113, 0); }
+  0%, 100% { transform: scale(1); opacity: 0.94; }
+  50% { transform: scale(1.045); opacity: 1; }
 }
 
 .l4-fortress-wrap {
@@ -1949,7 +1949,8 @@ body.sky-dark .drop-slot {
   .l3-live-badge,
   .l4-hazard-pill,
   .tl-rule-chip,
-  .tl-board {
+  .tl-board,
+  .finale-overlay {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -1990,13 +1991,6 @@ body.sky-dark .drop-slot {
 
   body.sky-dark .drop-slot {
     background: rgba(18, 34, 72, 0.7);
-  }
-
-  /* SVGs already include grounded 2.5D shadow ellipses inside the vector */
-  .island-wrap,
-  .intro-island-preview {
-    filter: none;
-    will-change: transform;
   }
 
   .stage-scene {

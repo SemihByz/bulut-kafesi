@@ -6,7 +6,7 @@
  * - 5. Bölüm (Asenkron Kule): 2×4 çift şeritli, bağımlılık ve canlı simülasyonlu düşünme bulmacası
  */
 
-import { SkyWorldEngine } from './sky-engine.js?v=11';
+import { SkyWorldEngine } from './sky-engine.js?v=12';
 import { skyAudio } from './audio.js';
 import { ART } from './art.js';
 import { LEVELS } from './levels.js';
@@ -233,13 +233,13 @@ class BulutKafesiGame {
     document.addEventListener('click', () => this.altPopover.classList.add('hidden'));
 
     this.finaleCloseBtn?.addEventListener('click', () => {
-      this.finaleOverlay.classList.add('hidden');
+      this._closeFinalePassport();
       skyAudio.play('pickup');
     });
 
     this.finaleLevelsBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.finaleOverlay.classList.add('hidden');
+      this._closeFinalePassport();
       this.altPopover.classList.remove('hidden');
       skyAudio.play('pickup');
     });
@@ -358,7 +358,7 @@ class BulutKafesiGame {
           // Teacher cleared the room: return cleanly to intro lobby so student can rejoin fresh
           this.started = false;
           this.busy = false;
-          this.finaleOverlay?.classList.add('hidden');
+          this._closeFinalePassport();
           this.stageWorld.classList.add('hidden');
           this.introLayer.classList.remove('gone');
           this.liveChip?.classList.add('hidden');
@@ -1335,6 +1335,14 @@ class BulutKafesiGame {
     }
   }
 
+  _closeFinalePassport() {
+    this.finaleOverlay?.classList.add('hidden');
+    try {
+      this.finaleBoardFrame?.contentWindow?.postMessage({ type: 'bulut-board-vis', visible: false }, '*');
+    } catch (_) {}
+    this.sky.start();
+  }
+
   _openFinalePassport() {
     if (!this.progress.finishedOnce) {
       this.progress.finishedOnce = true;
@@ -1343,13 +1351,18 @@ class BulutKafesiGame {
     }
     if (this.finaleBoardFrame) {
       const room = encodeURIComponent(this.roomCode || 'SINIF1');
-      const targetUrl = `./tahta.html?room=${room}`;
+      const targetUrl = `./tahta.html?oda=${room}&v=12`;
       if (!this.finaleBoardFrame.dataset.loadedRoom || this.finaleBoardFrame.dataset.loadedRoom !== room) {
         this.finaleBoardFrame.src = targetUrl;
         this.finaleBoardFrame.dataset.loadedRoom = room;
+      } else {
+        try {
+          this.finaleBoardFrame.contentWindow?.postMessage({ type: 'bulut-board-vis', visible: true }, '*');
+        } catch (_) {}
       }
     }
     this.finaleOverlay.classList.remove('hidden');
+    this.sky.stop();
   }
 
   /* ==================== TRAY & INSTANT-SPAWN 2.5D DRAG-AND-DROP ==================== */

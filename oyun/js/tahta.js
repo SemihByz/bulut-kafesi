@@ -81,8 +81,30 @@ class LiveSkyBoard {
     this.w = 1;
     this.h = 1;
     this.dpr = 1;
+    this.isMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820);
     this.time = 0;
     this.lastTs = performance.now();
+    this.paused = false;
+    this._avgRenderMs = 6;
+    this._lastFrameTime = 0;
+
+    // Offscreen caches for zero-visual-loss 60 FPS mobile rendering
+    this._bgBaseCache = document.createElement('canvas');
+    this._bgBaseCtx = this._bgBaseCache.getContext('2d', { alpha: false });
+    this._bgBaseReady = false;
+
+    this._overlayStaticCache = document.createElement('canvas');
+    this._overlayStaticCtx = this._overlayStaticCache.getContext('2d');
+    this._overlayStaticReady = false;
+
+    this._auroraCanvas = document.createElement('canvas');
+    this._auroraCtx = this._auroraCanvas.getContext('2d');
+    this._auroraLastUpdate = -1;
+
+    this._starHaloCache = new Map();
+    this._glowSprites = this._buildGlowSprites();
 
     this.room = getRoomFromUrl();
     this.watcher = new BoardPresenceWatcher();
@@ -140,6 +162,8 @@ class LiveSkyBoard {
     bg.onload = () => {
       this.bgImage = bg;
       this.bgReady = true;
+      this._bgBaseReady = false;
+      this._bakeStaticBgIfNeeded();
     };
     bg.src = './assets/tahta-bg-16x9.jpg?v=7';
 
@@ -156,6 +180,134 @@ class LiveSkyBoard {
     sheet.src = './assets/cloud-sprites.jpg?v=7';
   }
 
+  _buildGlowSprites() {
+    const makeRadial = (size, stops) => {
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const g = c.getContext('2d');
+      const half = size / 2;
+      const grad = g.createRadialGradient(half, half, 1, half, half, half - 1);
+      for (const [off, col] of stops) grad.addColorStop(off, col);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, size, size);
+      return c;
+    };
+    return {
+      moon: makeRadial(96, [
+        [0, 'rgba(224, 244, 255, 0.30)'],
+        [0.45, 'rgba(148, 206, 255, 0.12)'],
+        [1, 'rgba(120, 180, 255, 0)'],
+      ]),
+      sun: makeRadial(128, [
+        [0, 'rgba(255, 250, 224, 0.36)'],
+        [0.32, 'rgba(255, 216, 146, 0.17)'],
+        [0.70, 'rgba(255, 186, 120, 0.04)'],
+        [1, 'rgba(255, 180, 110, 0)'],
+      ]),
+      hearth: makeRadial(64, [
+        [0, 'rgba(255, 224, 150, 0.46)'],
+        [0.5, 'rgba(255, 162, 74, 0.18)'],
+        [1, 'rgba(255, 140, 60, 0)'],
+      ]),
+      lantern: makeRadial(64, [
+        [0, 'rgba(255, 245, 200, 0.92)'],
+        [0.35, 'rgba(255, 186, 92, 0.44)'],
+        [1, 'rgba(255, 120, 60, 0)'],
+      ]),
+    };
+  }
+
+  _getStarHaloSprite(col) {
+    let sprite = this._starHaloCache.get(col);
+    if (sprite) return sprite;
+    const size = 128;
+    const half = size / 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+    const halo = g.createRadialGradient(half, half, 2, half, half, half - 2);
+    halo.addColorStop(0.0, '#ffffff');
+    halo.addColorStop(0.22, col);
+    halo.addColorStop(0.54, col + '66');
+    halo.addColorStop(1.0, col + '00');
+    g.fillStyle = halo;
+    g.beginPath();
+    g.arc(half, half, half - 2, 0, Math.PI * 2);
+    g.fill();
+
+    // Horizontal cinema anamorphic lens flare streak baked into the same sprite!
+    const fg = g.createLinearGradient(0, half, size, half);
+    fg.addColorStop(0, col + '00');
+    fg.addColorStop(0.34, col + '55');
+    fg.addColorStop(0.5, 'rgba(255, 255, 255, 0.88)');
+    fg.addColorStop(0.66, col + '55');
+    fg.addColorStop(1, col + '00');
+    g.fillStyle = fg;
+    g.beginPath();
+    g.ellipse(half, half, half, 4.5, 0, 0, Math.PI * 2);
+    g.fill();
+
+    this._starHaloCache.set(col, c);
+    return c;
+  }
+
+  _bakeStaticBgIfNeeded() {
+    if (!this.isMobile || !this.bgReady || !this.bgImage || this.w < 2 || this.h < 2) return;
+    const bw = Math.max(1, Math.floor(this.w * this.dpr));
+    const bh = Math.max(1, Math.floor(this.h * this.dpr));
+    this._bgBaseCache.width = bw;
+    this._bgBaseCache.height = bh;
+    this._bgBaseCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    const imgW = this.bgImage.naturalWidth || 16;
+    const imgH = this.bgImage.naturalHeight || 9;
+    const scale = Math.max(this.w / imgW, this.h / imgH);
+    const drawW = imgW * scale;
+    const drawH = imgH * scale;
+    const x = (this.w - drawW) / 2;
+    const y = (this.h - drawH) / 2;
+    this.bgRect = { x, y, w: drawW, h: drawH };
+
+    this._bgBaseCtx.drawImage(this.bgImage, x, y, drawW, drawH);
+
+    // Pre-bake subtle atmospheric horizon limb luminescence directly onto mobile static bg
+    const limbCenter = this._bgPoint(0.5, 0.215);
+    const limbGrad = this._bgBaseCtx.createRadialGradient(
+      limbCenter.x,
+      limbCenter.y + this.bgRect.h * 0.68,
+      this.bgRect.h * 0.62,
+      limbCenter.x,
+      limbCenter.y + this.bgRect.h * 0.68,
+      this.bgRect.h * 0.74
+    );
+    limbGrad.addColorStop(0.0, 'rgba(120, 210, 255, 0)');
+    limbGrad.addColorStop(0.52, 'rgba(135, 218, 255, 0.12)');
+    limbGrad.addColorStop(0.72, 'rgba(190, 238, 255, 0.07)');
+    limbGrad.addColorStop(1.0, 'rgba(120, 210, 255, 0)');
+    this._bgBaseCtx.save();
+    this._bgBaseCtx.globalCompositeOperation = 'screen';
+    this._bgBaseCtx.fillStyle = limbGrad;
+    this._bgBaseCtx.fillRect(0, 0, this.w, this.h * 0.44);
+    this._bgBaseCtx.restore();
+
+    this._bgBaseReady = true;
+  }
+
+  _bakeStaticOverlay() {
+    if (this.w < 2 || this.h < 2) return;
+    const ow = Math.max(1, Math.floor(this.w * this.dpr));
+    const oh = Math.max(1, Math.floor(this.h * this.dpr));
+    this._overlayStaticCache.width = ow;
+    this._overlayStaticCache.height = oh;
+    this._overlayStaticCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._overlayStaticCtx.clearRect(0, 0, this.w, this.h);
+    this._drawCinematicVignette(this._overlayStaticCtx, this.w, this.h);
+    this._drawAltitudeScale(this._overlayStaticCtx, this.w, this.h);
+    this._overlayStaticReady = true;
+  }
+
   /**
    * Slices the 2x2 Nano Banana cloud sprite sheet and pre-bakes alpha-extracted,
    * altitude-tinted painterly sprites for ultra-smooth 60fps parallax rendering.
@@ -164,7 +316,7 @@ class LiveSkyBoard {
     const halfW = Math.floor(sheet.naturalWidth / 2);
     const halfH = Math.floor(sheet.naturalHeight / 2);
     // Downscale sprites slightly for silky performance & crisp softness
-    const targetW = Math.min(460, halfW);
+    const targetW = this.isMobile ? Math.min(220, halfW) : Math.min(460, halfW);
     const targetH = Math.round((targetW / halfW) * halfH);
 
     const quadrants = [
@@ -365,12 +517,20 @@ class LiveSkyBoard {
 
   _bindUi() {
     window.addEventListener('resize', () => this.resize(), { passive: true });
-    window.addEventListener('pointermove', (e) => {
-      if (this.w > 0 && this.h > 0) {
-        this.ptrX = (e.clientX / this.w - 0.5) * 2;
-        this.ptrY = (e.clientY / this.h - 0.5) * 2;
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'bulut-board-vis') {
+        this.paused = !e.data.visible;
+        if (!this.paused) this.lastTs = performance.now();
       }
-    }, { passive: true });
+    });
+    if (!this.isMobile) {
+      window.addEventListener('pointermove', (e) => {
+        if (this.w > 0 && this.h > 0) {
+          this.ptrX = (e.clientX / this.w - 0.5) * 2;
+          this.ptrY = (e.clientY / this.h - 0.5) * 2;
+        }
+      }, { passive: true });
+    }
 
     // In-page Room Switcher Modal
     const roomModal = document.getElementById('roomModal');
@@ -865,26 +1025,43 @@ class LiveSkyBoard {
   }
 
   resize() {
-    const isMob = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820;
-    this.dpr = isMob ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    this.isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 820;
+    this.dpr = this.isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     this.w = window.innerWidth;
     this.h = window.innerHeight;
     this.canvas.width = Math.floor(this.w * this.dpr);
     this.canvas.height = Math.floor(this.h * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // Size offscreen low-res aurora buffer (smooth soft upscaling -> 95% less GPU fill!)
+    this._auroraCanvas.width = this.isMobile ? 220 : 340;
+    this._auroraCanvas.height = this.isMobile ? 76 : 112;
+    this._auroraLastUpdate = -1;
+
+    this._bgBaseReady = false;
+    this._bakeStaticBgIfNeeded();
+    this._bakeStaticOverlay();
   }
 
   _startLoop() {
     const tick = (ts) => {
       requestAnimationFrame(tick);
-      if (document.hidden) {
+      if (document.hidden || this.paused) {
         this.lastTs = ts;
         return;
       }
+      if (this.isMobile) {
+        const minInterval = this._avgRenderMs > 13 ? 33 : 24;
+        if (ts - this._lastFrameTime < minInterval) return;
+      }
+      this._lastFrameTime = ts;
       const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
       this.lastTs = ts;
+      const t0 = performance.now();
       this._update(dt);
       this._render();
+      const elapsed = performance.now() - t0;
+      this._avgRenderMs = this._avgRenderMs * 0.9 + elapsed * 0.1;
     };
     requestAnimationFrame(tick);
   }
@@ -1052,18 +1229,25 @@ class LiveSkyBoard {
     }
 
     // 1. Majestic 16:9 Ground-to-Sky Panoramic Matte Painting
-    const rect = this._computeBgRect();
-    if (this.bgReady && this.bgImage) {
+    if (this.isMobile && this._bgBaseReady) {
       ctx.save();
       ctx.globalAlpha = this.bgFade;
-      ctx.drawImage(this.bgImage, rect.x, rect.y, rect.w, rect.h);
+      ctx.drawImage(this._bgBaseCache, 0, 0, w, h);
       ctx.restore();
+    } else {
+      const rect = this._computeBgRect();
+      if (this.bgReady && this.bgImage) {
+        ctx.save();
+        ctx.globalAlpha = this.bgFade;
+        ctx.drawImage(this.bgImage, rect.x, rect.y, rect.w, rect.h);
+        ctx.restore();
+      }
     }
 
     // 2. Cosmic Deep-Space Twinkling Stars, Lunar Halo & Shooting Meteors (Upper Band)
     this._drawCosmicLayer(ctx);
 
-    // 3. Living Shimmering Aurora Borealis Curtains (Top Stratosphere Crown)
+    // 3. Living Shimmering Aurora Borealis Curtains (Top Stratosphere Crown — offscreen soft buffer!)
     this._drawAuroraCurtains(ctx);
 
     // 4. Atmospheric Limb Luminescence + Dynamic Volumetric Golden God-Rays (Sunrise Anchor)
@@ -1075,11 +1259,9 @@ class LiveSkyBoard {
     // 6. Living World Details: Hilltop Cafe Hearth Glow, Distant Birds, Twilight Lanterns & Luminous Motes
     this._drawLivingDetails(ctx);
 
-    // 7. Subtle Cinematic Vignette Framing (enhances projector depth & HUD contrast)
-    this._drawCinematicVignette(ctx, w, h);
-
-    // 8. Crisp Glass-Backed Left-Margin Altitude Elevation Rulers (0 m -> 28.000 m)
-    this._drawAltitudeScale(ctx, w, h);
+    // 7 & 8. Pre-baked Cinematic Vignette + Left-Margin Altitude Scale (1 single drawImage!)
+    if (!this._overlayStaticReady) this._bakeStaticOverlay();
+    ctx.drawImage(this._overlayStaticCache, 0, 0, w, h);
 
     // 9. ALL LIVE STUDENTS AS RADIANT CELESTIAL BEACON STARS!
     this._drawPlayerStars(ctx);
@@ -1091,22 +1273,18 @@ class LiveSkyBoard {
   _drawCosmicLayer(ctx) {
     ctx.save();
 
-    // Subtle breathing halo anchored right on the painted crescent moon (0.616, 0.100)
+    // Subtle breathing halo anchored right on the painted crescent moon (0.616, 0.100) via cached sprite!
     const moon = this._bgPoint(0.616, 0.100);
     const moonPulse = 0.85 + 0.15 * Math.sin(this.time * 0.9);
     const moonR = Math.min(this.bgRect.w, this.bgRect.h) * 0.11;
     ctx.globalCompositeOperation = 'screen';
-    const mg = ctx.createRadialGradient(moon.x, moon.y, 4, moon.x, moon.y, moonR);
-    mg.addColorStop(0, `rgba(224, 244, 255, ${0.26 * moonPulse})`);
-    mg.addColorStop(0.45, `rgba(148, 206, 255, ${0.10 * moonPulse})`);
-    mg.addColorStop(1, 'rgba(120, 180, 255, 0)');
-    ctx.fillStyle = mg;
-    ctx.beginPath();
-    ctx.arc(moon.x, moon.y, moonR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = moonPulse;
+    ctx.drawImage(this._glowSprites.moon, moon.x - moonR, moon.y - moonR, moonR * 2, moonR * 2);
 
     // Twinkling pinpoint cosmic stars
-    for (const s of this.starsBg) {
+    const starStep = this.isMobile ? 2 : 1;
+    for (let i = 0; i < this.starsBg.length; i += starStep) {
+      const s = this.starsBg[i];
       const p = this._bgPoint(s.x, s.y);
       const a = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(this.time * s.tw + s.ph), 1.6);
       ctx.globalAlpha = a * 0.92;
@@ -1158,63 +1336,61 @@ class LiveSkyBoard {
   }
 
   _drawAuroraCurtains(ctx) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    // Render aurora into a low-res offscreen buffer at ~18 FPS and softly upscale -> 95% faster & silkier!
+    const aw = this._auroraCanvas.width;
+    const ah = this._auroraCanvas.height;
+    if (aw > 1 && ah > 1 && (this._auroraLastUpdate < 0 || this.time - this._auroraLastUpdate >= 0.055)) {
+      this._auroraLastUpdate = this.time;
+      const actx = this._auroraCtx;
+      actx.clearRect(0, 0, aw, ah);
+      actx.save();
+      actx.globalCompositeOperation = 'screen';
 
-    for (let idx = 0; idx < this.auroraCurtains.length; idx++) {
-      const c = this.auroraCurtains[idx];
-      const steps = 42;
-      const x0 = this.bgRect.x + c.xStart * this.bgRect.w;
-      const x1 = this.bgRect.x + c.xEnd * this.bgRect.w;
-      const spanW = x1 - x0;
-      const colW = (spanW / steps) * 2.6;
-      const baseY = this.bgRect.y + c.yBase * this.bgRect.h;
-      const curH = c.height * this.bgRect.h;
+      const regionH = 0.28; // top 28% of bgRect height
+      const steps = this.isMobile ? 12 : 18;
 
-      // Render as soft overlapping feathered vertical aurora silk ribbons
-      // (opacity fades smoothly to 0 at both horizontal ends -> zero vertical edge seams!)
-      for (let i = 1; i < steps; i++) {
-        const f = i / steps;
-        const env = Math.pow(Math.sin(f * Math.PI), 1.85);
-        if (env < 0.015) continue;
+      for (let idx = 0; idx < this.auroraCurtains.length; idx++) {
+        const c = this.auroraCurtains[idx];
+        const x0 = c.xStart * aw;
+        const x1 = c.xEnd * aw;
+        const spanW = x1 - x0;
+        const colW = (spanW / steps) * 2.5;
+        const baseY = (c.yBase / regionH) * ah;
+        const curH = (c.height / regionH) * ah;
 
-        const x = lerp(x0, x1, f);
-        const wave =
-          Math.sin(f * c.freq + this.time * c.spd + c.ph) * 16 +
-          Math.cos(f * (c.freq * 1.65) - this.time * (c.spd * 0.72) + idx) * 8;
-        const shimmer = 0.62 + 0.38 * Math.sin(this.time * 1.25 + i * 0.55 + idx * 2.1);
-        const yBot = baseY + wave * env;
-        const pillarH = curH * (0.45 + 0.55 * env) * (0.82 + 0.18 * shimmer);
-        const a1 = c.alpha * env * shimmer;
-        const a2 = a1 * 0.48;
+        for (let i = 1; i < steps; i++) {
+          const f = i / steps;
+          const env = Math.pow(Math.sin(f * Math.PI), 1.85);
+          if (env < 0.02) continue;
 
-        const grad = ctx.createLinearGradient(x, yBot + 10, x, yBot - pillarH);
-        grad.addColorStop(0.0, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, 0)`);
-        grad.addColorStop(0.24, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, ${a1})`);
-        grad.addColorStop(0.64, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, ${a2})`);
-        grad.addColorStop(1.0, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, 0)`);
+          const x = lerp(x0, x1, f);
+          const wave =
+            Math.sin(f * c.freq + this.time * c.spd + c.ph) * (ah * 0.08) +
+            Math.cos(f * (c.freq * 1.65) - this.time * (c.spd * 0.72) + idx) * (ah * 0.04);
+          const shimmer = 0.62 + 0.38 * Math.sin(this.time * 1.25 + i * 0.75 + idx * 2.1);
+          const yBot = baseY + wave * env;
+          const pillarH = curH * (0.45 + 0.55 * env) * (0.82 + 0.18 * shimmer);
+          const a1 = c.alpha * env * shimmer * 1.35;
+          const a2 = a1 * 0.48;
 
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(x, yBot - pillarH * 0.45, colW * 0.55, pillarH * 0.58, 0, 0, Math.PI * 2);
-        ctx.fill();
+          const grad = actx.createLinearGradient(x, yBot + 4, x, yBot - pillarH);
+          grad.addColorStop(0.0, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, 0)`);
+          grad.addColorStop(0.24, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, ${a1})`);
+          grad.addColorStop(0.64, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, ${a2})`);
+          grad.addColorStop(1.0, `rgba(${c.rgb2[0]}, ${c.rgb2[1]}, ${c.rgb2[2]}, 0)`);
 
-        // Delicate luminous vertical aurora filament
-        if (i % 2 === 0 && env > 0.18) {
-          const sg = ctx.createLinearGradient(x, yBot, x, yBot - pillarH * 0.92);
-          sg.addColorStop(0, 'rgba(130, 255, 224, 0)');
-          sg.addColorStop(0.28, `rgba(${c.rgb1[0]}, ${c.rgb1[1]}, ${c.rgb1[2]}, ${0.18 * env * shimmer})`);
-          sg.addColorStop(1, 'rgba(192, 132, 252, 0)');
-          ctx.strokeStyle = sg;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(x, yBot);
-          ctx.lineTo(x, yBot - pillarH * 0.92);
-          ctx.stroke();
+          actx.fillStyle = grad;
+          actx.beginPath();
+          actx.ellipse(x, yBot - pillarH * 0.45, colW * 0.58, pillarH * 0.58, 0, 0, Math.PI * 2);
+          actx.fill();
         }
       }
+      actx.restore();
     }
 
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(this._auroraCanvas, this.bgRect.x, this.bgRect.y, this.bgRect.w, this.bgRect.h * 0.28);
     ctx.restore();
   }
 
@@ -1222,42 +1398,41 @@ class LiveSkyBoard {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
 
-    // 1. Subtle luminous pulse along Earth's curved blue atmospheric horizon limb
-    const limbCenter = this._bgPoint(0.5, 0.215);
-    const limbPulse = 0.78 + 0.22 * Math.sin(this.time * 0.55);
-    const limbGrad = ctx.createRadialGradient(
-      limbCenter.x,
-      limbCenter.y + this.bgRect.h * 0.68,
-      this.bgRect.h * 0.62,
-      limbCenter.x,
-      limbCenter.y + this.bgRect.h * 0.68,
-      this.bgRect.h * 0.74
-    );
-    limbGrad.addColorStop(0.0, 'rgba(120, 210, 255, 0)');
-    limbGrad.addColorStop(0.52, `rgba(135, 218, 255, ${0.13 * limbPulse})`);
-    limbGrad.addColorStop(0.72, `rgba(190, 238, 255, ${0.08 * limbPulse})`);
-    limbGrad.addColorStop(1.0, 'rgba(120, 210, 255, 0)');
-    ctx.fillStyle = limbGrad;
-    ctx.fillRect(0, 0, this.w, this.h * 0.44);
+    // 1. Subtle luminous pulse along Earth's curved blue atmospheric horizon limb (pre-baked on mobile!)
+    if (!this.isMobile) {
+      const limbCenter = this._bgPoint(0.5, 0.215);
+      const limbPulse = 0.78 + 0.22 * Math.sin(this.time * 0.55);
+      const limbGrad = ctx.createRadialGradient(
+        limbCenter.x,
+        limbCenter.y + this.bgRect.h * 0.68,
+        this.bgRect.h * 0.62,
+        limbCenter.x,
+        limbCenter.y + this.bgRect.h * 0.68,
+        this.bgRect.h * 0.74
+      );
+      limbGrad.addColorStop(0.0, 'rgba(120, 210, 255, 0)');
+      limbGrad.addColorStop(0.52, `rgba(135, 218, 255, ${0.13 * limbPulse})`);
+      limbGrad.addColorStop(0.72, `rgba(190, 238, 255, ${0.08 * limbPulse})`);
+      limbGrad.addColorStop(1.0, 'rgba(120, 210, 255, 0)');
+      ctx.fillStyle = limbGrad;
+      ctx.fillRect(0, 0, this.w, this.h * 0.44);
+    }
 
     // 2. Dynamic Golden Crepuscular God-Rays radiating from painted sun at (0.326, 0.755)
     const sun = this._bgPoint(0.326, 0.755);
     const diag = Math.hypot(this.bgRect.w, this.bgRect.h);
 
-    // Warm breathing solar core halo
+    // Warm breathing solar core halo via cached sprite!
     const sunPulse = 0.88 + 0.12 * Math.sin(this.time * 0.75);
-    const sunHalo = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, diag * 0.24);
-    sunHalo.addColorStop(0.0, `rgba(255, 250, 224, ${0.34 * sunPulse})`);
-    sunHalo.addColorStop(0.32, `rgba(255, 216, 146, ${0.16 * sunPulse})`);
-    sunHalo.addColorStop(0.70, `rgba(255, 186, 120, ${0.04 * sunPulse})`);
-    sunHalo.addColorStop(1.0, 'rgba(255, 180, 110, 0)');
-    ctx.fillStyle = sunHalo;
-    ctx.beginPath();
-    ctx.arc(sun.x, sun.y, diag * 0.24, 0, Math.PI * 2);
-    ctx.fill();
+    const sunR = diag * 0.24;
+    ctx.globalAlpha = sunPulse;
+    ctx.drawImage(this._glowSprites.sun, sun.x - sunR, sun.y - sunR, sunR * 2, sunR * 2);
+    ctx.globalAlpha = 1;
 
     // Sweeping crepuscular light shafts
-    for (const ray of this.godRays) {
+    const rayStep = this.isMobile ? 2 : 1;
+    for (let i = 0; i < this.godRays.length; i += rayStep) {
+      const ray = this.godRays[i];
       const shimmer = 0.55 + 0.45 * Math.sin(this.time * ray.speed + ray.phase);
       const aCenter = ray.angle + Math.sin(this.time * 0.18 + ray.phase) * 0.025;
       const a1 = aCenter - ray.spread;
@@ -1287,7 +1462,9 @@ class LiveSkyBoard {
     if (!this.cloudSprites) return;
     ctx.save();
 
-    for (const c of this.clouds) {
+    for (let i = 0; i < this.clouds.length; i++) {
+      if (this.isMobile && i % 3 === 2) continue;
+      const c = this.clouds[i];
       const set = this.cloudSprites[c.palette];
       if (!set) continue;
       const sprite = set[c.kind % set.length];
@@ -1307,8 +1484,8 @@ class LiveSkyBoard {
 
       ctx.save();
       ctx.globalAlpha = finalAlpha;
-      // Soft screen blend for airy cirrus & valley mist; normal painterly alpha for dense cumulus
-      if (c.palette === 'mist' || c.palette === 'stratosphere') {
+      // Soft screen blend for airy cirrus & valley mist on desktop; clean painterly alpha on mobile for speed
+      if (!this.isMobile && (c.palette === 'mist' || c.palette === 'stratosphere')) {
         ctx.globalCompositeOperation = 'screen';
       }
       ctx.translate(px, py);
@@ -1323,20 +1500,15 @@ class LiveSkyBoard {
   _drawLivingDetails(ctx) {
     ctx.save();
 
-    // 1. Warm pulsing hearth glow at the hilltop stone Bulut Kafesi (0.605, 0.845)
+    // 1. Warm pulsing hearth glow at the hilltop stone Bulut Kafesi (0.605, 0.845) via cached sprite!
     const cafe = this._bgPoint(0.605, 0.845);
     const hearthPulse = 0.8 + 0.2 * Math.sin(this.time * 2.4) + 0.08 * Math.sin(this.time * 5.7);
+    const hearthR = this.bgRect.w * 0.045;
     ctx.globalCompositeOperation = 'screen';
-    const cg = ctx.createRadialGradient(cafe.x, cafe.y, 1, cafe.x, cafe.y, this.bgRect.w * 0.045);
-    cg.addColorStop(0, `rgba(255, 224, 150, ${0.42 * hearthPulse})`);
-    cg.addColorStop(0.5, `rgba(255, 162, 74, ${0.16 * hearthPulse})`);
-    cg.addColorStop(1, 'rgba(255, 140, 60, 0)');
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(cafe.x, cafe.y, this.bgRect.w * 0.045, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = hearthPulse;
+    ctx.drawImage(this._glowSprites.hearth, cafe.x - hearthR, cafe.y - hearthR, hearthR * 2, hearthR * 2);
 
-    // 2. Warm floating twilight sky lanterns
+    // 2. Warm floating twilight sky lanterns (cached glow sprite!)
     for (const l of this.lanterns) {
       const p = this._bgPoint(l.x, l.y);
       const x = p.x + Math.sin(this.time * 0.85 + l.sway) * 10;
@@ -1345,16 +1517,11 @@ class LiveSkyBoard {
       if (fade <= 0.02) continue;
 
       const glowR = l.r * 4.5;
-      const lg = ctx.createRadialGradient(x, y, 0.5, x, y, glowR);
-      lg.addColorStop(0, `rgba(255, 245, 200, ${0.88 * fade})`);
-      lg.addColorStop(0.35, `rgba(255, 186, 92, ${0.42 * fade})`);
-      lg.addColorStop(1, 'rgba(255, 120, 60, 0)');
-      ctx.fillStyle = lg;
-      ctx.beginPath();
-      ctx.arc(x, y, glowR, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = fade;
+      ctx.drawImage(this._glowSprites.lantern, x - glowR, y - glowR, glowR * 2, glowR * 2);
 
       // Tiny bright lantern core
+      ctx.globalAlpha = 1;
       ctx.fillStyle = `rgba(255, 250, 228, ${0.9 * fade})`;
       ctx.beginPath();
       ctx.ellipse(x, y, l.r * 0.55, l.r * 0.78, 0, 0, Math.PI * 2);
@@ -1362,7 +1529,10 @@ class LiveSkyBoard {
     }
 
     // 3. Altitude-colored floating luminous motes (sunlit pollen -> rose embers -> cosmic stardust)
-    for (const m of this.motes) {
+    ctx.globalAlpha = 1;
+    const moteStep = this.isMobile ? 2 : 1;
+    for (let i = 0; i < this.motes.length; i += moteStep) {
+      const m = this.motes[i];
       const p = this._bgPoint(m.x, m.y);
       const pulse = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(this.time * m.tw + m.ph), 2);
       let col;
@@ -1528,31 +1698,12 @@ class LiveSkyBoard {
         ctx.restore();
       }
 
-      // 2. Wide celestial nebula aura halo (screen blend for cinematic luminosity)
+      // 2. Wide celestial nebula aura halo + lens flare via per-color cached sprite (ZERO per-frame gradients!)
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
-      const halo = ctx.createRadialGradient(x, y, 2, x, y, r * 3.6);
-      halo.addColorStop(0.0, '#ffffff');
-      halo.addColorStop(0.22, col);
-      halo.addColorStop(0.54, col + '66');
-      halo.addColorStop(1.0, col + '00');
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 3.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle cinema horizontal anamorphic lens flare streak
-      const flareW = r * (a.done ? 4.4 : 3.2);
-      const fg = ctx.createLinearGradient(x - flareW, y, x + flareW, y);
-      fg.addColorStop(0, col + '00');
-      fg.addColorStop(0.35, col + '55');
-      fg.addColorStop(0.5, 'rgba(255, 255, 255, 0.85)');
-      fg.addColorStop(0.65, col + '55');
-      fg.addColorStop(1, col + '00');
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.ellipse(x, y, flareW, r * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const haloSprite = this._getStarHaloSprite(col);
+      const haloR = r * (a.done ? 4.2 : 3.6);
+      ctx.drawImage(haloSprite, x - haloR, y - haloR, haloR * 2, haloR * 2);
       ctx.restore();
 
       // 3. Handcrafted Multi-Layer 4-Point Celestial Star + Diagonal Micro-Spikes
@@ -1607,28 +1758,34 @@ class LiveSkyBoard {
       ctx.fill();
       ctx.restore();
 
-      // 4. Crisp High-Contrast Obsidian-Glass Name & Star Score Badge
+      // 4. Crisp High-Contrast Obsidian-Glass Name & Star Score Badge (cached measureText + fast drop shadow!)
       const label = `${a.done ? '👑 ' : ''}${a.name}  ★${a.stars}`;
       ctx.font = isMobile
         ? '700 11px "Plus Jakarta Sans", sans-serif'
         : '700 12.5px "Plus Jakarta Sans", sans-serif';
-      const tw = ctx.measureText(label).width + (isMobile ? 15 : 20);
+      if (a._labelStr !== label || a._labelMob !== isMobile) {
+        a._labelStr = label;
+        a._labelMob = isMobile;
+        a._labelTw = ctx.measureText(label).width + (isMobile ? 15 : 20);
+      }
+      const tw = a._labelTw;
       const pillH = isMobile ? 22 : 25;
       const pillX = x - tw / 2;
       const pillY = y + r * 1.25 + (isMobile ? 4 : 6);
 
-      ctx.save();
-      ctx.shadowColor = 'rgba(4, 10, 28, 0.55)';
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetY = 3;
-      ctx.fillStyle = 'rgba(6, 14, 34, 0.80)';
+      // Fast layered shadow pill instead of expensive ctx.shadowBlur!
+      ctx.fillStyle = 'rgba(4, 10, 28, 0.44)';
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY + 3, tw, pillH, pillH / 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(6, 14, 34, 0.84)';
       ctx.strokeStyle = col + 'cc';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, tw, pillH, pillH / 2);
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
 
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';

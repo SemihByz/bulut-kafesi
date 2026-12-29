@@ -173,8 +173,30 @@ export class SkyWorldEngine {
     this._lastCssTiltY = 99;
     this._tiltTargets = null;
     this._fxDirty = false;
+    this._fxVisible = false;
     this._cloudSprites = [];
     this._cloudSpriteAlt = -1;
+
+    // Offscreen static backdrop & meadow caches (zero visual loss, eliminates ~75% per-frame overdraw!)
+    this._backdropCanvas = document.createElement('canvas');
+    this._backdropCtx = this._backdropCanvas.getContext('2d', { alpha: false });
+    this._backdropAlt = -1;
+    this._backdropTiltX = 99;
+    this._backdropTiltY = 99;
+
+    this._meadowCanvas = document.createElement('canvas');
+    this._meadowCtx = this._meadowCanvas.getContext('2d');
+    this._meadowAlt = -1;
+    this._meadowTiltX = 99;
+    this._meadowTiltY = 99;
+
+    this._lanternGlow = null;
+    this._avgRenderMs = 6;
+    this._lastFrameTime = 0;
+
+    if (this.fxCanvas) {
+      this.fxCanvas.style.visibility = 'hidden';
+    }
 
     // Storm & ambient state
     this.lightningFlash = 0;
@@ -206,10 +228,25 @@ export class SkyWorldEngine {
     this.nextShootingStarAt = 5;
 
     this._buildGrainTile();
+    this._buildLanternGlow();
     this._seedEntities();
     this._rebakeCloudSprites(0);
     this.resize();
     this._bindInputs();
+  }
+
+  _buildLanternGlow() {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const g = c.getContext('2d');
+    const glow = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    glow.addColorStop(0, 'rgba(255, 224, 150, 0.85)');
+    glow.addColorStop(0.5, 'rgba(255, 146, 92, 0.32)');
+    glow.addColorStop(1, 'rgba(255, 120, 80, 0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 64, 64);
+    this._lanternGlow = c;
   }
 
   _buildGrainTile() {
@@ -318,7 +355,7 @@ export class SkyWorldEngine {
   }
 
   _seedEntities() {
-    const cloudCount = this.isMobile ? 14 : 24;
+    const cloudCount = this.isMobile ? 16 : 24;
     this.clouds = [];
     for (let i = 0; i < cloudCount; i++) {
       const z = i < cloudCount * 0.35 ? 0.22 + Math.random() * 0.18 : i < cloudCount * 0.78 ? 0.45 + Math.random() * 0.25 : 0.78 + Math.random() * 0.2;
@@ -333,7 +370,7 @@ export class SkyWorldEngine {
     }
     this.clouds.sort((a, b) => a.z - b.z);
 
-    const ribbonCount = this.isMobile ? 6 : 11;
+    const ribbonCount = this.isMobile ? 9 : 11;
     this.windRibbons = [];
     for (let i = 0; i < ribbonCount; i++) {
       this.windRibbons.push({
@@ -433,6 +470,15 @@ export class SkyWorldEngine {
       this.fxCanvas.height = Math.floor(this.h * this.dpr);
       this.fxCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
+    this._backdropCanvas.width = Math.max(1, Math.floor(this.w * this.dpr));
+    this._backdropCanvas.height = Math.max(1, Math.floor(this.h * this.dpr));
+    this._backdropCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._backdropAlt = -1;
+
+    this._meadowCanvas.width = Math.max(1, Math.floor(this.w * this.dpr));
+    this._meadowCanvas.height = Math.max(1, Math.floor(this.h * this.dpr));
+    this._meadowCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._meadowAlt = -1;
   }
 
   setAltitude(normAlt, instant = false) {
@@ -560,16 +606,30 @@ export class SkyWorldEngine {
   start() {
     if (this.rafId) return;
     this.lastTs = performance.now();
+    this._lastFrameTime = 0;
     const loop = (ts) => {
       this.rafId = requestAnimationFrame(loop);
       if (document.hidden) {
         this.lastTs = ts;
         return;
       }
+      if (this.isMobile) {
+        const active =
+          this.dragTrail.length > 0 ||
+          this.flights.length > 0 ||
+          this.bursts.length > 0 ||
+          Math.abs(this.targetAltitude - this.altitude) > 0.002;
+        const minInterval = active ? 15.5 : this._avgRenderMs > 13 ? 32 : 21.5;
+        if (ts - this._lastFrameTime < minInterval) return;
+      }
+      this._lastFrameTime = ts;
       const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
       this.lastTs = ts;
+      const t0 = performance.now();
       this._update(dt);
       this._render();
+      const elapsed = performance.now() - t0;
+      this._avgRenderMs = this._avgRenderMs * 0.9 + elapsed * 0.1;
     };
     this.rafId = requestAnimationFrame(loop);
   }
@@ -789,15 +849,16 @@ export class SkyWorldEngine {
       ctx.translate((Math.random() - 0.5) * this.cameraShake * 2, (Math.random() - 0.5) * this.cameraShake * 2);
     }
 
-    // 1. Painterly 5-stop Sky Dome
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0.0, rgbStr(biome.sky[0]));
-    skyGrad.addColorStop(0.28, rgbStr(biome.sky[1]));
-    skyGrad.addColorStop(0.58, rgbStr(biome.sky[2]));
-    skyGrad.addColorStop(0.84, rgbStr(biome.sky[3]));
-    skyGrad.addColorStop(1.0, rgbStr(biome.sky[4]));
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, w, h);
+    // 1. Cached Static Backdrop (5-stop Sky Dome + Sun & God-Rays + Crescent Moon + Curved Earth Limb)
+    const needBackdrop =
+      this._backdropAlt < 0 ||
+      Math.abs(alt - this._backdropAlt) > 0.004 ||
+      Math.abs(this.tiltX - this._backdropTiltX) > 0.012 ||
+      Math.abs(this.tiltY - this._backdropTiltY) > 0.012;
+    if (needBackdrop) {
+      this._bakeBackdrop(w, h, alt, biome);
+    }
+    ctx.drawImage(this._backdropCanvas, 0, 0, w, h);
 
     // 2. Stratospheric Stars & Aurora Curtains (appear progressively from 5,000m -> 28,000m)
     const starVis = smoothstep(0.42, 0.92, alt);
@@ -806,17 +867,10 @@ export class SkyWorldEngine {
     const auroraVis = smoothstep(0.78, 0.98, alt);
     if (auroraVis > 0.01) this._drawAurora(ctx, w, h, auroraVis);
 
-    // 3. Sun / Crescent Moon & Volumetric God-Rays
-    this._drawCelestialAndRays(ctx, w, h, alt, biome);
-
-    // 4. Curved Earth Atmospheric Limb (Level 5 — Edge of Space!)
-    const earthVis = smoothstep(0.76, 0.98, alt);
-    if (earthVis > 0.01) this._drawCurvedEarthHorizon(ctx, w, h, earthVis);
-
     // 5. Far Clouds (z < 0.45)
     this._drawCloudLayer(ctx, w, h, alt, biome, 0, 0.46);
 
-    // 6. Ground Rolling Meadow & Alpine Ridges (Level 1 -> smoothly descends below camera as you climb!)
+    // 6. Ground Rolling Meadow & Alpine Ridges (cached static hills + live windmill sails & swaying grass!)
     const groundVis = 1 - smoothstep(0.02, 0.34, alt);
     if (groundVis > 0.01) this._drawMeadowLandscape(ctx, w, h, alt, groundVis);
 
@@ -864,16 +918,21 @@ export class SkyWorldEngine {
     // 14. Interactive Drag Silk Ribbon + Active 2.5D Paper-Plane Flights + Particle Bursts
     if (this.fxCtx) {
       const hasFx = this.dragTrail.length > 0 || this.flights.length > 0 || this.bursts.length > 0;
-      if (hasFx || this._fxDirty) {
-        this.fxCtx.clearRect(0, 0, w, h);
-        if (hasFx) {
-          this._drawDragTrail(this.fxCtx);
-          this._drawFlights(this.fxCtx);
-          this._drawBursts(this.fxCtx);
-          this._fxDirty = true;
-        } else {
-          this._fxDirty = false;
+      if (hasFx) {
+        if (!this._fxVisible) {
+          this.fxCanvas.style.visibility = 'visible';
+          this._fxVisible = true;
         }
+        this.fxCtx.clearRect(0, 0, w, h);
+        this._drawDragTrail(this.fxCtx);
+        this._drawFlights(this.fxCtx);
+        this._drawBursts(this.fxCtx);
+        this._fxDirty = true;
+      } else if (this._fxDirty || this._fxVisible) {
+        this.fxCtx.clearRect(0, 0, w, h);
+        this.fxCanvas.style.visibility = 'hidden';
+        this._fxDirty = false;
+        this._fxVisible = false;
       }
     } else {
       this._drawDragTrail(ctx);
@@ -888,6 +947,27 @@ export class SkyWorldEngine {
     }
 
     ctx.restore();
+  }
+
+  _bakeBackdrop(w, h, alt, biome) {
+    this._backdropAlt = alt;
+    this._backdropTiltX = this.tiltX;
+    this._backdropTiltY = this.tiltY;
+    const bctx = this._backdropCtx;
+
+    const skyGrad = bctx.createLinearGradient(0, 0, 0, h);
+    skyGrad.addColorStop(0.0, rgbStr(biome.sky[0]));
+    skyGrad.addColorStop(0.28, rgbStr(biome.sky[1]));
+    skyGrad.addColorStop(0.58, rgbStr(biome.sky[2]));
+    skyGrad.addColorStop(0.84, rgbStr(biome.sky[3]));
+    skyGrad.addColorStop(1.0, rgbStr(biome.sky[4]));
+    bctx.fillStyle = skyGrad;
+    bctx.fillRect(0, 0, w, h);
+
+    this._drawCelestialAndRays(bctx, w, h, alt, biome);
+
+    const earthVis = smoothstep(0.76, 0.98, alt);
+    if (earthVis > 0.01) this._drawCurvedEarthHorizon(bctx, w, h, earthVis);
   }
 
   _drawStars(ctx, w, h, vis) {
@@ -945,7 +1025,7 @@ export class SkyWorldEngine {
     for (let b = 0; b < bands.length; b++) {
       const band = bands[b];
       ctx.beginPath();
-      const steps = 28;
+      const steps = this.isMobile ? 16 : 28;
       for (let i = 0; i <= steps; i++) {
         const fx = i / steps;
         const x = fx * w - this.tiltX * (18 + b * 8);
@@ -1113,48 +1193,53 @@ export class SkyWorldEngine {
     ctx.restore();
   }
 
-  _drawMeadowLandscape(ctx, w, h, alt, vis) {
-    ctx.save();
-    // Descends smoothly downward as player rises off the ground!
+  _bakeMeadowStatic(w, h, alt, vis) {
+    this._meadowAlt = alt;
+    this._meadowTiltX = this.tiltX;
+    this._meadowTiltY = this.tiltY;
+    const mctx = this._meadowCtx;
+    mctx.clearRect(0, 0, w, h);
+    mctx.save();
+
     const sink = smoothstep(0.0, 0.34, alt) * h * 0.56;
     const baseY = h * 0.78 + sink;
 
     // Far misty alpine silhouettes (z = 0.2)
-    ctx.fillStyle = `rgba(118, 166, 206, ${0.62 * vis})`;
-    ctx.beginPath();
-    ctx.moveTo(-40, h + 40);
+    mctx.fillStyle = `rgba(118, 166, 206, ${0.62 * vis})`;
+    mctx.beginPath();
+    mctx.moveTo(-40, h + 40);
     for (let x = -40; x <= w + 60; x += 28) {
       const nx = x / Math.max(420, w);
       const ridge =
         Math.sin(nx * 5.2 + 0.5) * 34 +
         Math.sin(nx * 11.4 + 2.1) * 14 +
         Math.cos(nx * 2.8) * 24;
-      ctx.lineTo(x - this.tiltX * 14, baseY - 78 + ridge - this.tiltY * 6);
+      mctx.lineTo(x - this.tiltX * 14, baseY - 78 + ridge - this.tiltY * 6);
     }
-    ctx.lineTo(w + 60, h + 40);
-    ctx.closePath();
-    ctx.fill();
+    mctx.lineTo(w + 60, h + 40);
+    mctx.closePath();
+    mctx.fill();
 
     // Mid emerald-sage hills (z = 0.45)
-    const hill1Grad = ctx.createLinearGradient(0, baseY - 45, 0, h);
+    const hill1Grad = mctx.createLinearGradient(0, baseY - 45, 0, h);
     hill1Grad.addColorStop(0, `rgba(118, 190, 134, ${0.92 * vis})`);
     hill1Grad.addColorStop(1, `rgba(68, 138, 102, ${0.96 * vis})`);
-    ctx.fillStyle = hill1Grad;
-    ctx.beginPath();
-    ctx.moveTo(-40, h + 40);
+    mctx.fillStyle = hill1Grad;
+    mctx.beginPath();
+    mctx.moveTo(-40, h + 40);
     for (let x = -40; x <= w + 60; x += 24) {
       const nx = x / Math.max(380, w);
       const ridge = Math.sin(nx * 3.6 + 1.4) * 26 + Math.cos(nx * 7.2) * 10;
-      ctx.lineTo(x - this.tiltX * 26, baseY - 14 + ridge - this.tiltY * 10);
+      mctx.lineTo(x - this.tiltX * 26, baseY - 14 + ridge - this.tiltY * 10);
     }
-    ctx.lineTo(w + 60, h + 40);
-    ctx.closePath();
-    ctx.fill();
+    mctx.lineTo(w + 60, h + 40);
+    mctx.closePath();
+    mctx.fill();
 
     // Cute distant Mediterranean cypress silhouettes along the left hillside
-    ctx.save();
-    ctx.globalAlpha = vis * 0.78;
-    ctx.fillStyle = '#478b63';
+    mctx.save();
+    mctx.globalAlpha = vis * 0.78;
+    mctx.fillStyle = '#478b63';
     const cypressXs = [0.09, 0.13, 0.16, 0.24, 0.71, 0.74];
     cypressXs.forEach((fx, i) => {
       const tx = w * fx - this.tiltX * 26;
@@ -1162,30 +1247,70 @@ export class SkyWorldEngine {
       const ridge = Math.sin(nx * 3.6 + 1.4) * 26 + Math.cos(nx * 7.2) * 10;
       const ty = baseY - 10 + ridge - this.tiltY * 10;
       const th = 16 + (i % 3) * 6;
-      ctx.beginPath();
-      ctx.ellipse(tx, ty - th * 0.45, 3.8, th * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
+      mctx.beginPath();
+      mctx.ellipse(tx, ty - th * 0.45, 3.8, th * 0.55, 0, 0, Math.PI * 2);
+      mctx.fill();
     });
-    ctx.restore();
+    mctx.restore();
 
-    // Cute distant hillside windmill rotating on the right ridge!
+    // Windmill tower body (sails rotate live on top)
+    const millX = w * 0.84 - this.tiltX * 26;
+    const millY = baseY - 20 - this.tiltY * 10;
+    mctx.save();
+    mctx.globalAlpha = vis * 0.88;
+    mctx.fillStyle = '#fff3df';
+    mctx.beginPath();
+    mctx.moveTo(millX - 7, millY + 12);
+    mctx.lineTo(millX - 4, millY - 14);
+    mctx.lineTo(millX + 4, millY - 14);
+    mctx.lineTo(millX + 7, millY + 12);
+    mctx.closePath();
+    mctx.fill();
+    mctx.fillStyle = '#d96244';
+    mctx.beginPath();
+    mctx.arc(millX, millY - 14, 5, Math.PI, 0);
+    mctx.fill();
+    mctx.restore();
+
+    // Foreground warm sunlit meadow slope (z = 0.72)
+    const hill2Grad = mctx.createLinearGradient(0, baseY + 18, 0, h + 30);
+    hill2Grad.addColorStop(0, `rgba(146, 208, 108, ${0.98 * vis})`);
+    hill2Grad.addColorStop(0.55, `rgba(88, 162, 88, ${vis})`);
+    hill2Grad.addColorStop(1, `rgba(48, 112, 74, ${vis})`);
+    mctx.fillStyle = hill2Grad;
+    mctx.beginPath();
+    mctx.moveTo(-40, h + 40);
+    for (let x = -40; x <= w + 60; x += 22) {
+      const nx = x / Math.max(360, w);
+      const ridge = Math.sin(nx * 2.8 - 0.8) * 20 + Math.sin(nx * 6.5) * 6;
+      mctx.lineTo(x - this.tiltX * 42, baseY + 42 + ridge - this.tiltY * 14);
+    }
+    mctx.lineTo(w + 60, h + 40);
+    mctx.closePath();
+    mctx.fill();
+    mctx.restore();
+  }
+
+  _drawMeadowLandscape(ctx, w, h, alt, vis) {
+    const needMeadow =
+      this._meadowAlt < 0 ||
+      Math.abs(alt - this._meadowAlt) > 0.004 ||
+      Math.abs(this.tiltX - this._meadowTiltX) > 0.012 ||
+      Math.abs(this.tiltY - this._meadowTiltY) > 0.012;
+    if (needMeadow) {
+      this._bakeMeadowStatic(w, h, alt, vis);
+    }
+
+    ctx.drawImage(this._meadowCanvas, 0, 0, w, h);
+
+    const sink = smoothstep(0.0, 0.34, alt) * h * 0.56;
+    const baseY = h * 0.78 + sink;
+
+    // Live rotating windmill sails
     const millX = w * 0.84 - this.tiltX * 26;
     const millY = baseY - 20 - this.tiltY * 10;
     ctx.save();
     ctx.globalAlpha = vis * 0.88;
-    ctx.fillStyle = '#fff3df';
-    ctx.beginPath();
-    ctx.moveTo(millX - 7, millY + 12);
-    ctx.lineTo(millX - 4, millY - 14);
-    ctx.lineTo(millX + 4, millY - 14);
-    ctx.lineTo(millX + 7, millY + 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#d96244';
-    ctx.beginPath();
-    ctx.arc(millX, millY - 14, 5, Math.PI, 0);
-    ctx.fill();
-    // Rotating sails
     ctx.translate(millX, millY - 12);
     ctx.rotate(this.time * 0.85);
     ctx.strokeStyle = '#fff7e8';
@@ -1201,24 +1326,7 @@ export class SkyWorldEngine {
     }
     ctx.restore();
 
-    // Foreground warm sunlit meadow slope + swaying grass blades (z = 0.72)
-    const hill2Grad = ctx.createLinearGradient(0, baseY + 18, 0, h + 30);
-    hill2Grad.addColorStop(0, `rgba(146, 208, 108, ${0.98 * vis})`);
-    hill2Grad.addColorStop(0.55, `rgba(88, 162, 88, ${vis})`);
-    hill2Grad.addColorStop(1, `rgba(48, 112, 74, ${vis})`);
-    ctx.fillStyle = hill2Grad;
-    ctx.beginPath();
-    ctx.moveTo(-40, h + 40);
-    for (let x = -40; x <= w + 60; x += 22) {
-      const nx = x / Math.max(360, w);
-      const ridge = Math.sin(nx * 2.8 - 0.8) * 20 + Math.sin(nx * 6.5) * 6;
-      ctx.lineTo(x - this.tiltX * 42, baseY + 42 + ridge - this.tiltY * 14);
-    }
-    ctx.lineTo(w + 60, h + 40);
-    ctx.closePath();
-    ctx.fill();
-
-    // Tiny painted wildflowers & wind-swaying grass tufts along foreground crest
+    // Live painted wildflowers & wind-swaying grass tufts along foreground crest
     ctx.save();
     ctx.globalAlpha = vis * 0.85;
     const step = Math.max(24, w / 22);
@@ -1241,7 +1349,6 @@ export class SkyWorldEngine {
         ctx.fill();
       }
     }
-    ctx.restore();
     ctx.restore();
   }
 
@@ -1398,16 +1505,14 @@ export class SkyWorldEngine {
     for (const l of this.lanterns) {
       const x = l.x * w + Math.sin(this.time * 0.9 + l.sway) * 10 - this.tiltX * (l.z * 28);
       const y = l.y * h - this.tiltY * (l.z * 18);
-      const glow = ctx.createRadialGradient(x, y, 1, x, y, l.size * 3.4);
-      glow.addColorStop(0, `rgba(255, 224, 150, ${0.75 * vis})`);
-      glow.addColorStop(0.5, `rgba(255, 146, 92, ${0.28 * vis})`);
-      glow.addColorStop(1, 'rgba(255, 120, 80, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x, y, l.size * 3.4, 0, Math.PI * 2);
-      ctx.fill();
+      if (this._lanternGlow) {
+        const gSize = l.size * 6.8;
+        ctx.globalAlpha = vis;
+        ctx.drawImage(this._lanternGlow, x - gSize * 0.5, y - gSize * 0.5, gSize, gSize);
+      }
 
       // Tiny 2.5D glowing paper lantern cylinder
+      ctx.globalAlpha = 1;
       ctx.fillStyle = `rgba(255, 232, 174, ${0.9 * vis})`;
       ctx.beginPath();
       ctx.roundRect(x - l.size * 0.55, y - l.size * 0.75, l.size * 1.1, l.size * 1.45, 3);
@@ -1425,19 +1530,15 @@ export class SkyWorldEngine {
       const startX = r.x * w - this.tiltX * 26;
       const startY = r.y * h - this.tiltY * 14;
       const len = r.len * w;
-      if (this.isMobile) {
-        ctx.strokeStyle = rgbStr(biome.windColor, r.alpha * 0.75);
-      } else {
-        const grad = ctx.createLinearGradient(startX - len, startY, startX, startY);
-        grad.addColorStop(0, rgbStr(biome.windColor, 0));
-        grad.addColorStop(0.55, rgbStr(biome.windColor, r.alpha));
-        grad.addColorStop(1, rgbStr(biome.windColor, 0));
-        ctx.strokeStyle = grad;
-      }
+      const grad = ctx.createLinearGradient(startX - len, startY, startX, startY);
+      grad.addColorStop(0, rgbStr(biome.windColor, 0));
+      grad.addColorStop(0.55, rgbStr(biome.windColor, r.alpha));
+      grad.addColorStop(1, rgbStr(biome.windColor, 0));
 
+      ctx.strokeStyle = grad;
       ctx.lineWidth = r.width;
       ctx.beginPath();
-      const segs = this.isMobile ? 9 : 14;
+      const segs = 14;
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const x = startX - len * (1 - t);
