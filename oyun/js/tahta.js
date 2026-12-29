@@ -12,8 +12,8 @@ import {
   getRoomFromUrl,
   getJoinUrl,
   sanitizeRoomCode,
-} from './realtime.js';
-import { renderQrToCanvas } from './qr.js';
+} from './realtime.js?v=3';
+import { renderQrToCanvas } from './qr.js?v=3';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },

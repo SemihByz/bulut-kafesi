@@ -47,17 +47,17 @@
     .hud-group {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-wrap: nowrap;
+      gap: 7px;
       pointer-events: auto;
     }
 
     .glass-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      height: 40px;
-      padding: 0 14px;
+      gap: 7px;
+      height: 38px;
+      padding: 0 12px;
       border-radius: 999px;
       background: rgba(10, 20, 48, 0.56);
       border: 1px solid rgba(186, 230, 253, 0.28);
@@ -67,7 +67,8 @@
       color: #f8fbff;
       font-family: 'Space Grotesk', sans-serif;
       font-weight: 700;
-      font-size: 13.5px;
+      font-size: 13px;
+      white-space: nowrap;
     }
 
     button.glass-pill {
@@ -220,9 +221,7 @@
     }
 
     .empty-banner.hidden {
-      opacity: 0;
-      transform: translate(-50%, -44%) scale(0.95);
-      pointer-events: none;
+      display: none !important;
     }
 
     .empty-banner h2 {
@@ -327,7 +326,7 @@
     </div>
   </aside>
 
-  <section class="empty-banner" id="emptyBanner">
+  <section class="empty-banner hidden" id="emptyBanner">
     <h2>Gökyüzüne Katıl! ✨</h2>
     <p>Telefonundan QR kodu okut, adını ve parlayan yıldız rengini seç — tahtada yükselişini canlı izle.</p>
     <div class="qr-box"><canvas id="inlineQrCanvas"></canvas></div>
@@ -343,6 +342,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js"></script>
+  <script type="module" src="./js/tahta.js?v=3"></script>
 </body>
 </html>

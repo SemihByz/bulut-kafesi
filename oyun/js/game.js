@@ -16,7 +16,7 @@ import {
   PlayerPresenceSession,
   getRoomFromUrl,
   sanitizeRoomCode,
-} from './realtime.js';
+} from './realtime.js?v=3';
 
 const STORAGE_KEY = 'bulut_kafesi_progress_v4';
 
