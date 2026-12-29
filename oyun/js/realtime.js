@@ -1,7 +1,7 @@
 /**
- * Bulut Kafesi — Supabase Realtime Presence Modülü
+ * Bulut Kafesi — Supabase Realtime Presence & Broadcast Modülü
  * - Güvenli publishable key kullanır (veritabanı tablosu gerektirmez, telefon kapanınca otomatik temizlenir).
- * - Pinned @supabase/supabase-js@2.49.4 ESM CDN ile sıfır kurulum.
+ * - Pinned @supabase/supabase-js@2.95.3 + explicit `presence: { enabled: true }` ile tam uyumlu.
  */
 
 export const SUPABASE_URL = 'https://kpyijbideuhfcgtdhzib.supabase.co';
@@ -38,15 +38,6 @@ export function getRoomFromUrl() {
   }
 }
 
-export function hasRoomParamInUrl() {
-  try {
-    const p = new URLSearchParams(window.location.search);
-    return p.has('oda') || p.has('room');
-  } catch (_) {
-    return false;
-  }
-}
-
 export function getJoinUrl(room = DEFAULT_ROOM) {
   const code = sanitizeRoomCode(room);
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
@@ -59,7 +50,7 @@ let cachedClientPromise = null;
 
 async function getSupabaseClient() {
   if (!cachedClientPromise) {
-    cachedClientPromise = import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm')
+    cachedClientPromise = import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/+esm')
       .then(({ createClient }) =>
         createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
           realtime: {
@@ -86,7 +77,7 @@ function getOrCreatePlayerId() {
 }
 
 /**
- * Oyuncu olarak canlı odaya bağlanır ve irtifa/yıldız değişimlerini Presence ile yayınlar.
+ * Oyuncu olarak canlı odaya bağlanır ve irtifa/yıldız değişimlerini Presence + Broadcast ile yayınlar.
  */
 export class PlayerPresenceSession {
   constructor() {
@@ -120,7 +111,8 @@ export class PlayerPresenceSession {
       const topic = `bulut-oda-${this.room}`;
       this.channel = this.client.channel(topic, {
         config: {
-          presence: { key: this.playerId },
+          broadcast: { self: false },
+          presence: { enabled: true, key: this.playerId },
         },
       });
 
@@ -130,13 +122,16 @@ export class PlayerPresenceSession {
           this._emit('connected');
           try {
             await this.channel.track(this.state);
-          } catch (_) {}
+          } catch (err) {
+            console.warn('Presence track error:', err);
+          }
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           this.subscribed = false;
           this._emit('offline');
         }
       });
-    } catch (_) {
+    } catch (err) {
+      console.warn('Realtime connect error:', err);
       this._emit('offline');
     }
   }
@@ -147,7 +142,9 @@ export class PlayerPresenceSession {
     if (this.channel && this.subscribed) {
       try {
         await this.channel.track(this.state);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Presence update error:', err);
+      }
     }
   }
 
@@ -168,7 +165,7 @@ export class PlayerPresenceSession {
 }
 
 /**
- * Tahta ekranı için salt-okunur canlı oda izleyici (kendisi oyuncu olarak görünmez!).
+ * Tahta ekranı için salt-okunur canlı oda izleyici (kendisi track() yapmadığı için oyuncu olarak görünmez!).
  */
 export class BoardPresenceWatcher {
   constructor() {
@@ -185,7 +182,12 @@ export class BoardPresenceWatcher {
     try {
       this.client = await getSupabaseClient();
       const topic = `bulut-oda-${this.room}`;
-      this.channel = this.client.channel(topic);
+      this.channel = this.client.channel(topic, {
+        config: {
+          broadcast: { self: false },
+          presence: { enabled: true, key: `board_${Math.random().toString(36).slice(2, 8)}` },
+        },
+      });
 
       const syncNow = () => {
         if (!this.channel) return;
@@ -193,7 +195,6 @@ export class BoardPresenceWatcher {
         const players = [];
         for (const [key, list] of Object.entries(raw || {})) {
           if (!Array.isArray(list) || list.length === 0) continue;
-          // Use latest presence entry for this player key
           const p = list[list.length - 1];
           if (!p || !p.name) continue;
           players.push({
@@ -222,7 +223,8 @@ export class BoardPresenceWatcher {
             onStatus?.('error');
           }
         });
-    } catch (_) {
+    } catch (err) {
+      console.warn('Board watcher error:', err);
       onStatus?.('error');
     }
   }
