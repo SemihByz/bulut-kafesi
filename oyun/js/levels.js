@@ -1,0 +1,291 @@
+/**
+ * Bulut Kafesi: Gökyüzü Kuryesi — 7 İrtifalı Bölüm Verileri & Eşsiz Bulmaca Mekanikleri
+ * - Her bölümde cevap sırası her oturum/render'da rastgeleleştirilir.
+ * - Her bölümde gerçekçi sahte (bait) cevaplar bulunur.
+ * - 4. Bölümde (Future vs Stream) renkler rastgeleleştirilmiş, ipuçları kaldırılmıştır.
+ * - 5. Bölüm (Asenkron Zamanlayıcı) 2×4 çift şeritli, bağımlılık ve simülasyon temelli düşünme bulmacasıdır.
+ */
+
+export const LEVELS = [
+  {
+    id: 0,
+    type: 'http',
+    altitudeNorm: 0.0,
+    altitudeLabel: '0 m',
+    biomeName: 'Kafe Tepesi',
+    topic: 'HTTP & REST',
+    accent: '#ff6b4a',
+    darkSky: false,
+    rounds: [
+      {
+        whisper: 'Müşteri menüyü istiyor — kuryeye doğru isteği yükle',
+        slots: [
+          { id: 'method', label: 'Metot', accept: 'GET' },
+          { id: 'path', label: 'Yol', accept: '/kahveler' },
+        ],
+        tokens: [
+          { id: 'GET', label: 'GET', sub: 'Veri Al', color: '#10b981', icon: '↓' },
+          { id: 'POST', label: 'POST', sub: 'Yeni Ekle', color: '#3b82f6', icon: '＋' },
+          { id: 'DELETE', label: 'DELETE', sub: 'Sil', color: '#ef4444', icon: '×' },
+          { id: 'FETCH', label: 'FETCH', sub: 'Veri Al', color: '#64748b', icon: '◇', isDecoy: true, decoyMsg: 'FETCH bir REST metodu değil! Doğrusu GET.' },
+          { id: '/kahveler', label: '/kahveler', sub: 'Menü', color: '#f59e0b', icon: '☕' },
+          { id: '/siparisler', label: '/siparisler', sub: 'Sipariş', color: '#8b5cf6', icon: '🧾' },
+          { id: '/fatura', label: '/fatura', sub: 'Ödeme', color: '#ec4899', icon: '💳', isDecoy: true, decoyMsg: 'Müşteri henüz ödeme değil, menüyü istiyor!' },
+        ],
+        flight: { label: 'GET /kahveler', color: '#10b981', reply: '200 OK ☕', replyColor: '#10b981' },
+        successWhisper: '200 OK! Menü kahveleri tezgaha indi',
+      },
+      {
+        whisper: 'Şimdi yeni Latte siparişi oluştur ve mutfağa yolla',
+        slots: [
+          { id: 'method', label: 'Metot', accept: 'POST' },
+          { id: 'path', label: 'Yol', accept: '/siparisler' },
+        ],
+        tokens: [
+          { id: 'GET', label: 'GET', sub: 'Veri Al', color: '#10b981', icon: '↓' },
+          { id: 'POST', label: 'POST', sub: 'Yeni Ekle', color: '#3b82f6', icon: '＋' },
+          { id: 'PUT', label: 'PUT', sub: 'Güncelle', color: '#f59e0b', icon: '↻' },
+          { id: 'SEND', label: 'SEND', sub: 'Gönder', color: '#64748b', icon: '◇', isDecoy: true, decoyMsg: 'REST’te SEND metodu yok; oluşturmak için POST kullanılır.' },
+          { id: '/siparisler', label: '/siparisler', sub: 'Sipariş', color: '#8b5cf6', icon: '🧾' },
+          { id: '/kahveler', label: '/kahveler', sub: 'Menü', color: '#f97316', icon: '☕' },
+          { id: '/ayarlar', label: '/ayarlar', sub: 'Profil', color: '#0ea5e9', icon: '⚙️', isDecoy: true, decoyMsg: 'Ayarlara değil, sipariş kaynağına gitmelisin!' },
+        ],
+        flight: { label: 'POST /siparisler', color: '#3b82f6', reply: '201 Oluşturuldu ✨', replyColor: '#3b82f6' },
+        successWhisper: '201 Oluşturuldu! Mutfak siparişi aldı',
+      },
+      {
+        whisper: 'Biri /ejderha istedi — sunucunun yanıt kodunu eşleştir',
+        slots: [{ id: 'status', label: 'Durum Kodu', accept: '404' }],
+        tokens: [
+          { id: '200', label: '200 OK', sub: 'Başarılı', color: '#10b981', icon: '✓' },
+          { id: '304', label: '304', sub: 'Önbellek', color: '#3b82f6', icon: '♻️', isDecoy: true, decoyMsg: '304 önbellek demektir; olmayan kaynak için 404 döner!' },
+          { id: '401', label: '401', sub: 'Yetkisiz', color: '#a855f7', icon: '🔒', isDecoy: true, decoyMsg: '401 giriş/token hatasıdır; kayıt yoksa 404 döner!' },
+          { id: '404', label: '404', sub: 'Kayıt Yok', color: '#f59e0b', icon: '🐉' },
+          { id: '500', label: '500', sub: 'Sunucu Hatası', color: '#ef4444', icon: '⚡' },
+        ],
+        flight: { label: 'GET /ejderha', color: '#f59e0b', reply: '404 Bulunamadı', replyColor: '#f59e0b' },
+        successWhisper: '404 yakalandı! Uygulama çökmeden kibarca uyardı',
+      },
+    ],
+  },
+
+  /* ==================== EŞSİZ BÖLÜM #1: RÜZGARLA SAVURMA AYIRICI ==================== */
+  {
+    id: 1,
+    type: 'swipe_sort',
+    altitudeNorm: 0.15,
+    altitudeLabel: '1.400 m',
+    biomeName: 'Rüzgar Geçidi',
+    topic: 'Request vs Response',
+    accent: '#3b82f6',
+    darkSky: false,
+    whisper: 'Zarfı rüzgarla savur: Giden İstek sola 📤, Gelen Yanıt sağa 📥',
+    cards: [
+      { id: 'c1', tag: 'URL', title: '/api/kahveler', hint: 'Hangi kaynağa gidileceği', side: 'request', icon: '📍' },
+      { id: 'c2', tag: 'STATUS CODE', title: '200 OK', hint: 'Sunucunun sonuç kodu', side: 'response', icon: '✅' },
+      { id: 'c3', tag: 'HEADER', title: 'Bearer Token', hint: 'Oturum kimliğiyle istek', side: 'request', icon: '🔑' },
+      { id: 'c4', tag: 'BODY', title: '{"ad":"Latte"}', hint: 'Sunucunun döndürdüğü JSON', side: 'response', icon: '📦' },
+      { id: 'c5', tag: 'METHOD', title: 'POST /siparis', hint: 'Yapılacak işlem emri', side: 'request', icon: '✈️' },
+      { id: 'c6', tag: 'STATUS CODE', title: '503 Yoğun', hint: 'Sunucu durum bildirimi', side: 'response', icon: '⚠️' },
+      { id: 'c7', tag: 'STATUS CODE', title: '301 Yönlendir', hint: 'Sunucu yeni adres verdi', side: 'response', icon: '↪️' },
+      { id: 'c8', tag: 'HEADER', title: 'Accept: json', hint: 'İstemci veri biçimi ister', side: 'request', icon: '🧾' },
+    ],
+    cardsPerRun: 6,
+  },
+
+  {
+    id: 2,
+    type: 'json_model',
+    altitudeNorm: 0.30,
+    altitudeLabel: '3.400 m',
+    biomeName: 'Altın Bulutlar',
+    topic: 'JSON & Model',
+    accent: '#f59e0b',
+    darkSky: false,
+    rawJson: '{"ad":"Latte", "fiyat":95, "sicakMi":true}',
+    unlockToken: { id: 'jsonDecode', label: 'jsonDecode()', sub: 'Metni Çöz', color: '#f59e0b', icon: '🗝️' },
+    unlockDecoys: [
+      { id: 'rawString', label: 'Ham Metin', sub: 'Doğrudan Oku', color: '#64748b', icon: '📄', isDecoy: true, decoyMsg: 'Ham metinden alan okunamaz; önce jsonDecode() gerekir!' },
+      { id: 'jsonEncode', label: 'jsonEncode()', sub: 'Metne Çevir', color: '#8b5cf6', icon: '🔒', isDecoy: true, decoyMsg: 'jsonEncode() ters yöndür (kutuyu kapatır)! Açmak için jsonDecode().' },
+      { id: 'toString', label: 'toString()', sub: 'Yazıya Dök', color: '#0ea5e9', icon: '🔤', isDecoy: true, decoyMsg: 'toString() Map üretmez; dart:convert içindeki jsonDecode() gerekir.' },
+    ],
+    slots: [
+      { id: 'ad', label: 'String ad', accept: 'ad_latte' },
+      { id: 'fiyat', label: 'int fiyat', accept: 'fiyat_95' },
+      { id: 'sicakMi', label: 'bool sicakMi', accept: 'sicak_true' },
+    ],
+    tokens: [
+      { id: 'ad_latte', label: '"Latte"', sub: 'ad', color: '#f97316', icon: '🏷️' },
+      { id: 'fiyat_95', label: '95', sub: 'fiyat', color: '#3b82f6', icon: '💰' },
+      { id: 'sicak_true', label: 'true', sub: 'sicakMi', color: '#10b981', icon: '🔥' },
+      {
+        id: 'typo_fiyatt',
+        label: '"95TL"',
+        sub: 'fiyatt',
+        color: '#ef4444',
+        icon: '💸',
+        isDecoy: true,
+        decoyMsg: 'Yazım & tip hatası! int fiyat için tırnaksız 95 gerekir.',
+      },
+      {
+        id: 'bool_str',
+        label: '"true"',
+        sub: 'sicakMi',
+        color: '#a855f7',
+        icon: '📝',
+        isDecoy: true,
+        decoyMsg: 'Çift tırnaklı "true" bir String’tir, bool değildir!',
+      },
+      {
+        id: 'null_ad',
+        label: 'null',
+        sub: 'Boş değer',
+        color: '#64748b',
+        icon: '⊘',
+        isDecoy: true,
+        decoyMsg: 'required alan null olamaz! Geçerli değer "Latte".',
+      },
+    ],
+  },
+
+  /* ==================== BÖLÜM 4: FUTURE vs STREAM (RENKLER RASTGELE, İPUÇSUZ + SAHTE CEVAPLI) ==================== */
+  {
+    id: 3,
+    type: 'future_stream',
+    altitudeNorm: 0.50,
+    altitudeLabel: '7.200 m',
+    biomeName: 'Bulut Denizi Üstü',
+    topic: 'Future & Stream',
+    accent: '#38d9c0',
+    darkSky: true,
+    blindColors: true,
+    colorPool: ['#f97316', '#3b82f6', '#a855f7', '#10b981', '#ec4899', '#eab308', '#06b6d4', '#f43f5e'],
+    whisper: 'Doğru veri kaynağı ve widget’ı ilgili istasyona yerleştir',
+    slots: [
+      { id: 'f_data', side: 'future', label: 'Veri Kaynağı', accept: 'once_menu' },
+      { id: 'f_widget', side: 'future', label: 'Arayüz Widget’ı', accept: 'FutureBuilder' },
+      { id: 's_data', side: 'stream', label: 'Veri Kaynağı', accept: 'live_order' },
+      { id: 's_widget', side: 'stream', label: 'Arayüz Widget’ı', accept: 'StreamBuilder' },
+    ],
+    // No giveaway icons, no giveaway sub-hints, and colors randomized every render!
+    tokens: [
+      { id: 'once_menu', label: 'Menü İsteği', icon: '◆' },
+      { id: 'live_order', label: 'Sipariş Akışı', icon: '◆' },
+      { id: 'FutureBuilder', label: 'FutureBuilder', icon: '◆' },
+      { id: 'StreamBuilder', label: 'StreamBuilder', icon: '◆' },
+    ],
+    streamSteps: ['Hazırlanıyor...', 'Süt Köpürtülüyor', 'Latte Hazır! ☕'],
+  },
+
+  /* ==================== YENİ BÖLÜM 5: ASENKRON ZAMANLAYICI (2×4 DÜŞÜNME & SİMÜLASYON BULMACASI) ==================== */
+  {
+    id: 4,
+    type: 'async_timeline',
+    altitudeNorm: 0.64,
+    altitudeLabel: '11.500 m',
+    biomeName: 'Asenkron Kule',
+    topic: 'Event Loop & Sıralama',
+    accent: '#38bdf8',
+    darkSky: true,
+    whisper: 'Ekranı dondurmadan 5 görevi doğru şerit ve zamana diz, Çalıştır’a bas!',
+    // 2 rows (ui, bg) x 4 cols (T1..T4 = indices 0..3)
+    tasks: [
+      { id: 'spinner', label: 'Yükleme Çarkı', short: 'Çark', track: 'ui', icon: '⏳', color: '#38bdf8', isBait: false },
+      { id: 'http_get', label: 'http.get()', short: 'http.get', track: 'bg', icon: '🌐', color: '#f97316', isBait: false },
+      { id: 'decode', label: 'jsonDecode()', short: 'decode', track: 'bg', icon: '🗝️', color: '#8b5cf6', isBait: false },
+      { id: 'from_json', label: 'fromJson()', short: 'fromJson', track: 'bg', icon: '📦', color: '#ec4899', isBait: false },
+      { id: 'draw_card', label: 'Kahve Kartı', short: 'Kart Çiz', track: 'ui', icon: '☕', color: '#10b981', isBait: false },
+      // Fake/dangerous bait blocks!
+      {
+        id: 'bait_sync',
+        label: 'http.getSync()',
+        short: 'getSync!',
+        track: 'bait',
+        icon: '🧊',
+        color: '#ef4444',
+        isBait: true,
+        baitMsg: 'http.getSync() ana ekranı kilitler! Asenkron http.get() kullan.',
+      },
+      {
+        id: 'bait_sleep',
+        label: 'sleep(5 sn)',
+        short: 'sleep(5s)',
+        track: 'bait',
+        icon: '💤',
+        color: '#64748b',
+        isBait: true,
+        baitMsg: 'sleep(5 sn) gereksiz yere uygulamayı dondurur! Bunu çıkar.',
+      },
+    ],
+  },
+
+  {
+    id: 5,
+    type: 'storm_shields',
+    altitudeNorm: 0.78,
+    altitudeLabel: '17.500 m',
+    biomeName: 'Fırtına Stratosferi',
+    topic: 'Hata, Timeout & Retry',
+    accent: '#fbbf24',
+    darkSky: true,
+    rounds: [
+      {
+        hazardBadge: '⏳ Sunucu Suskun',
+        whisper: 'Sunucu yanıt vermiyor — sonsuz beklemeyi kesecek kalkanı tak',
+        accept: 'timeout',
+        successWhisper: '.timeout(5 sn) devrede! Sonsuz çark önlendi',
+        shieldColor: '#fbbf24',
+      },
+      {
+        hazardBadge: '⚡ 503 Fırtına Yoğun',
+        whisper: 'Geçici kopma oldu — akıllı yeniden deneme kalkanını tak',
+        accept: 'retry',
+        successWhisper: '1s → 2s bekledi, 3. denemede 200 OK geldi!',
+        shieldColor: '#34d399',
+        showRetryArc: true,
+      },
+      {
+        hazardBadge: '💥 Bozuk JSON Paketi',
+        whisper: 'FormatException geliyor — çökmeyi yakalayacak kalkanı tak',
+        accept: 'trycatch',
+        successWhisper: 'try / catch korudu! Kırmızı ekran yerine sakin uyarı',
+        shieldColor: '#60a5fa',
+      },
+    ],
+    tokens: [
+      { id: 'timeout', label: '.timeout(5 sn)', sub: 'Beklemeyi Kes', color: '#f59e0b', icon: '⏱️' },
+      { id: 'retry', label: 'Retry (1s → 2s)', sub: 'Tekrar Dene', color: '#10b981', icon: '🔄' },
+      { id: 'trycatch', label: 'try / catch', sub: 'Hatayı Yakala', color: '#3b82f6', icon: '🛡️' },
+      { id: 'bait_ignore', label: 'ignore()', sub: 'Yoksay', color: '#64748b', icon: '🙈', isDecoy: true, decoyMsg: 'Hatayı yoksaymak sorunu gizler; kullanıcıya çözüm sunmaz!' },
+      { id: 'bait_loop', label: 'while (true)', sub: 'Sürekli Dene', color: '#ef4444', icon: '♾️', isDecoy: true, decoyMsg: 'Sonsuz döngü sunucuyu da telefonu da çökertir!' },
+    ],
+  },
+
+  {
+    id: 6,
+    type: 'grand_finale',
+    altitudeNorm: 1.0,
+    altitudeLabel: '28.000 m',
+    biomeName: 'Stratosferin Eşiği',
+    topic: 'Büyük Final • Tam Akış',
+    accent: '#78f5d4',
+    darkSky: true,
+    whisper: 'Uçtan uca 5 adımı sırayla gökyüzü adalarına diz!',
+    slots: [
+      { id: 'step1', num: 1, title: 'İstek', accept: 'http_get', color: '#ff7a59' },
+      { id: 'step2', num: 2, title: 'Koru', accept: 'protect', color: '#fbbf24' },
+      { id: 'step3', num: 3, title: 'Çözümle', accept: 'decode', color: '#60a5fa' },
+      { id: 'step4', num: 4, title: 'Kalıp', accept: 'model', color: '#a78bfa' },
+      { id: 'step5', num: 5, title: 'Ekran', accept: 'builder', color: '#5ef2c8' },
+    ],
+    tokens: [
+      { id: 'model', label: 'Kahve.fromJson', sub: 'Nesne Kalıbı', color: '#a78bfa', icon: '📦' },
+      { id: 'http_get', label: 'http.get(url)', sub: 'İsteği Yolla', color: '#ff7a59', icon: '✈️' },
+      { id: 'builder', label: 'FutureBuilder', sub: 'Ekrana Çiz', color: '#34d399', icon: '📱' },
+      { id: 'protect', label: 'timeout & retry', sub: 'Kalkanla Koru', color: '#f59e0b', icon: '🛡️' },
+      { id: 'decode', label: 'jsonDecode()', sub: 'Kutuyu Aç', color: '#3b82f6', icon: '🗝️' },
+      { id: 'bait_encode', label: 'jsonEncode()', sub: 'Paketle', color: '#ec4899', icon: '🔒', isDecoy: true, decoyMsg: 'Yanıt zaten JSON geldi; paketlemek değil jsonDecode() ile açmak gerekir!' },
+      { id: 'bait_print', label: 'print(body)', sub: 'Konsola Yaz', color: '#64748b', icon: '🖥️', isDecoy: true, decoyMsg: 'print() sadece geliştirici konsoluna yazar, ekranda görünmez!' },
+    ],
+  },
+];

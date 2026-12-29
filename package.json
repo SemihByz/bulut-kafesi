@@ -1,0 +1,11 @@
+{
+  "name": "mobil-programlama-sunum",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobil Programlama (Flutter) interaktif sunum stüdyosu: HTTP & REST, JSON & Model, FutureBuilder & StreamBuilder, Hata/Timeout/Retry",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "node build-single.mjs"
+  }
+}
