@@ -1039,11 +1039,9 @@ class LiveSkyBoard {
       listEl.innerHTML = '<div class="podium-empty">QR kodu okutup oyuna katılanlar burada canlı parlayacak ✨</div>';
       return;
     }
-    const limit = window.matchMedia('(max-width: 768px)').matches ? 50 : 7;
     const sorted = players
       .slice()
-      .sort((a, b) => Number(b.done) - Number(a.done) || b.stars - a.stars || b.alt - a.alt)
-      .slice(0, limit);
+      .sort((a, b) => Number(b.done) - Number(a.done) || b.stars - a.stars || b.alt - a.alt);
 
     listEl.innerHTML = sorted
       .map((p) => {

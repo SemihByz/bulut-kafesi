@@ -357,6 +357,22 @@
       gap: 6px;
       overflow-y: auto;
       min-height: 0;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(186, 230, 253, 0.34) transparent;
+      padding-right: 2px;
+    }
+
+    .podium-list::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .podium-list::-webkit-scrollbar-thumb {
+      background: rgba(186, 230, 253, 0.32);
+      border-radius: 999px;
+    }
+
+    .podium-list::-webkit-scrollbar-track {
+      background: transparent;
     }
 
     .podium-row {
@@ -908,6 +924,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/tahta.js?v=14"></script>
+  <script type="module" src="./js/tahta.js?v=15"></script>
 </body>
 </html>
