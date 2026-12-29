@@ -652,14 +652,17 @@ class LiveSkyBoard {
         podiumPanel.classList.remove('hidden');
       }
       this._renderPodium(this._getVisiblePlayers());
+      this._recomputeActorLayouts();
     });
 
     document.getElementById('podiumToggleBtn').addEventListener('click', () => {
       podiumPanel.classList.toggle('hidden');
+      this._recomputeActorLayouts();
     });
 
     document.getElementById('podiumCloseBtn')?.addEventListener('click', () => {
       podiumPanel.classList.add('hidden');
+      this._recomputeActorLayouts();
     });
 
     window.addEventListener('keydown', (e) => {
@@ -893,6 +896,11 @@ class LiveSkyBoard {
         this.actors.set(p.id, {
           ...p,
           slotFrac,
+          hashVal: h,
+          layoutSlotFrac: slotFrac,
+          layoutYOff: 0,
+          curYOff: 0,
+          bandCount: 1,
           drawX: x0,
           drawY: y0,
           curAlt: p.alt,
@@ -913,8 +921,8 @@ class LiveSkyBoard {
         existing.done = p.done;
         if (climbed || justFinished) {
           existing.pulse = justFinished ? 1.8 : 1.35;
-          const sx = existing.drawX ?? this._slotToSafeX(existing.slotFrac);
-          const sy = this._altToY(existing.curAlt);
+          const sx = existing.drawX ?? this._slotToSafeX(existing.layoutSlotFrac ?? existing.slotFrac);
+          const sy = this._altToY(existing.curAlt) + (existing.curYOff || 0);
           this._spawnCelestialBurst(sx, sy, p.color, justFinished ? 44 : 20, justFinished);
         }
       }
@@ -925,6 +933,80 @@ class LiveSkyBoard {
     }
 
     this._renderPodium(players);
+    this._recomputeActorLayouts();
+  }
+
+  /**
+   * Crowded-classroom anti-overlap layout (supports 20-40+ students on same altitude band!).
+   * Groups stars by altitude band, sorts deterministically by player hash, and arranges
+   * them in honeycomb-staggered rows within safe bounds so name pills never overlap or clip.
+   */
+  _recomputeActorLayouts() {
+    if (this.actors.size === 0) return;
+    const isMob = this._isMobile();
+    const { leftMin, rightMax } = this._getSafeStarBounds();
+    const availW = Math.max(80, rightMax - leftMin);
+    const minColW = isMob ? 94 : 124;
+    const maxCols = Math.max(1, Math.floor(availW / minColW));
+    const baseRowStep = isMob ? 42 : 48;
+    const yMinSafe = isMob ? 64 : 78;
+    const yMaxSafe = Math.max(yMinSafe + 60, this.h - (isMob ? 46 : 54));
+
+    const groups = new Map();
+    for (const actor of this.actors.values()) {
+      const bandKey = Math.round((actor.targetAlt || 0) * 100);
+      if (!groups.has(bandKey)) groups.set(bandKey, []);
+      groups.get(bandKey).push(actor);
+    }
+
+    for (const list of groups.values()) {
+      list.sort((a, b) => (a.hashVal || 0) - (b.hashVal || 0) || String(a.id).localeCompare(String(b.id)));
+      const n = list.length;
+      const baseY = this._altToY(list[0].targetAlt || 0);
+
+      if (n === 1) {
+        const a = list[0];
+        a.layoutSlotFrac = a.slotFrac;
+        a.layoutYOff = 0;
+        a.bandCount = 1;
+        continue;
+      }
+
+      const numRows = Math.ceil(n / maxCols);
+      const colsPerRow = Math.ceil(n / numRows);
+      // Compress row spacing gracefully only when an extreme crowd packs one band
+      const rowStep = numRows <= 3 ? baseRowStep : Math.max(isMob ? 34 : 38, Math.min(baseRowStep, (this.h * 0.42) / numRows));
+      const totalSpanH = (numRows - 1) * rowStep;
+
+      // Center vertically around altitude line, then shift away from top HUD / bottom edge if needed
+      let topRowY = baseY - totalSpanH * 0.5;
+      if (topRowY + totalSpanH > yMaxSafe) topRowY = yMaxSafe - totalSpanH;
+      if (topRowY < yMinSafe) topRowY = yMinSafe;
+
+      for (let i = 0; i < n; i++) {
+        const a = list[i];
+        const row = Math.floor(i / colsPerRow);
+        const col = i % colsPerRow;
+        const rowStart = row * colsPerRow;
+        const rowCount = Math.min(colsPerRow, n - rowStart);
+
+        // Spread cleanly across [0..1]; alternate rows get a gentle honeycomb offset
+        let frac;
+        if (rowCount === 1) {
+          frac = 0.5;
+        } else {
+          const pad = numRows > 1 && row % 2 === 1 ? 0.5 / rowCount : 0;
+          frac = ((col + 0.5) / rowCount) * (1 - pad * 0.5) + pad * 0.25;
+        }
+        // Subtle organic vertical shimmer when on a single row so stars feel alive, not stiff
+        const organicWave = numRows === 1 ? (i % 2 === 0 ? -5 : 5) : 0;
+        const targetY = clamp(topRowY + row * rowStep + organicWave, yMinSafe, yMaxSafe);
+
+        a.layoutSlotFrac = clamp(frac, 0.02, 0.98);
+        a.layoutYOff = targetY - baseY;
+        a.bandCount = n;
+      }
+    }
   }
 
   _renderPodium(players) {
@@ -1041,6 +1123,7 @@ class LiveSkyBoard {
     this._bgBaseReady = false;
     this._bakeStaticBgIfNeeded();
     this._bakeStaticOverlay();
+    this._recomputeActorLayouts();
   }
 
   _startLoop() {
@@ -1131,12 +1214,16 @@ class LiveSkyBoard {
     for (const actor of this.actors.values()) {
       const diff = actor.targetAlt - actor.curAlt;
       actor.curAlt += diff * Math.min(1, dt * 2.6);
+      actor.curYOff = lerp(actor.curYOff ?? 0, actor.layoutYOff ?? 0, Math.min(1, dt * 4.2));
       actor.pulse = Math.max(0, actor.pulse - dt * 1.25);
 
-      const baseTargetX = lerp(leftMin, rightMax, clamp(actor.slotFrac ?? 0.5, 0, 1));
-      const desiredX = clamp(baseTargetX + Math.sin(this.time * 0.85 + actor.phase) * 11, leftMin, rightMax);
+      const crowded = (actor.bandCount || 1) >= 6;
+      const swayX = crowded ? 3.5 : 10;
+      const swayY = crowded ? 2.2 : 4.5;
+      const baseTargetX = lerp(leftMin, rightMax, clamp(actor.layoutSlotFrac ?? actor.slotFrac ?? 0.5, 0, 1));
+      const desiredX = clamp(baseTargetX + Math.sin(this.time * 0.85 + actor.phase) * swayX, leftMin, rightMax);
       const x = actor.drawX === undefined ? desiredX : lerp(actor.drawX, desiredX, Math.min(1, dt * 5));
-      const y = this._altToY(actor.curAlt) + Math.cos(this.time * 1.25 + actor.phase) * 4.5;
+      const y = this._altToY(actor.curAlt) + (actor.curYOff || 0) + Math.cos(this.time * 1.25 + actor.phase) * swayY;
       actor.drawX = x;
       actor.drawY = y;
 
@@ -1663,6 +1750,7 @@ class LiveSkyBoard {
     ctx.save();
     const isMobile = this._isMobile();
     const mobScale = isMobile ? (this.w <= 480 ? 0.80 : 0.88) : 1;
+    const { leftMin, rightMax } = this._getSafeStarBounds();
     for (const a of this.actors.values()) {
       const x = a.drawX ?? this._slotToSafeX(a.slotFrac ?? 0.5);
       const y = a.drawY ?? this._altToY(a.curAlt);
@@ -1770,8 +1858,9 @@ class LiveSkyBoard {
       }
       const tw = a._labelTw;
       const pillH = isMobile ? 22 : 25;
-      const pillX = x - tw / 2;
+      const pillX = clamp(x - tw / 2, Math.max(8, leftMin - 26), Math.max(8, rightMax + 26 - tw));
       const pillY = y + r * 1.25 + (isMobile ? 4 : 6);
+      const pillCenterX = pillX + tw / 2;
 
       // Fast layered shadow pill instead of expensive ctx.shadowBlur!
       ctx.fillStyle = 'rgba(4, 10, 28, 0.44)';
@@ -1790,7 +1879,7 @@ class LiveSkyBoard {
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, pillY + pillH / 2 + 0.5);
+      ctx.fillText(label, pillCenterX, pillY + pillH / 2 + 0.5);
       ctx.textAlign = 'left';
     }
     ctx.restore();
