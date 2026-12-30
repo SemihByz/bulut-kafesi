@@ -4,9 +4,9 @@
  * Müzik (finale-music.m4a) ile birebir ritim senkronu:
  * Perde 1 (0.0s – 2.4s) : Arpej girişi — çağrı, enerji bağları ve dünyadan açık derin uzaya yükseliş
  * Perde 2 (2.4s – 6.45s): Yükselen arpej — tüm sınıfın organik 3D yıldız sürüsüyle birleşmesi
- * Perde 3 (6.45s – 8.0s): İlk davul vuruşu — süpernova birleşimi & çok renkli ışık çekirdeği
- * Perde 4 (8.0s – 12.95s): Build-up — ekran sınırlarından çıkmadan sarmal galaksinin kalbine hiper-hızlı uçuş & uzak yıldız parıltısı (✦)
- * Perde 5 (13.0s – ∞)   : Ana Drop! — devasa 3D "TEŞEKKÜRLER" ekranı, ritimle nefes alan ışık halesi & sınıf imzası
+ * Perde 3 (6.45s – 13.0s): İlk davul & build-up — süpernova birleşimi ve drop'a kadar şarj olan enerji çekirdeği
+ * Perde 4 (13.0s – 17.5s): ANA DROP! — ekran sınırlarından çıkmadan sarmal galaksinin kalbine 3D hiper-hızlı fırlatma & uzak yıldız parıltısı (✦)
+ * Perde 5 (18.0s – ∞)   : Devasa 3D "TEŞEKKÜRLER" ekranı, ritimle nefes alan ışık halesi & sınıf imzası
  */
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -369,26 +369,27 @@ class FinaleAudioDirector {
       this._playClip('lift', { gain: 0.34, rate: 0.94, wet: 0.30 });
     });
 
-    // ACT 3: First drum beat kicks in (6.45s) -> Supernova punch!
+    // ACT 3: First drum beat kicks in (6.45s) -> Supernova fusion charge-up!
     this._schedule(6.42, () => {
-      this._playClip('impact', { gain: 0.48, rate: 0.96, wet: 0.32 });
+      this._playClip('impact', { gain: 0.44, rate: 0.96, wet: 0.32 });
       this._playSubImpactDrop();
     });
 
-    // ACT 4: Hyper-velocity launch swoosh into the galaxy core (8.0s)
-    this._schedule(7.98, () => {
-      this._playClip('launch', { gain: 0.38, rate: 1.0, wet: 0.32 });
+    // ACT 4: MAIN BEAT DROP (13.0s) -> Hyper-velocity 3D launch into the galaxy core!
+    this._schedule(12.98, () => {
+      this._playClip('impact', { gain: 0.50, rate: 1.0, wet: 0.35 });
+      this._playClip('launch', { gain: 0.44, rate: 0.98, wet: 0.34 });
+      this._playSubImpactDrop();
     });
 
-    // ACT 4 END: Far-distant pinpoint final star-glint (✦) just before the drop
-    this._schedule(12.50, () => {
+    // ACT 4 END: Far-distant pinpoint final star-glint (✦)
+    this._schedule(17.48, () => {
       this._playClip('sparkle', { gain: 0.34, rate: 1.15, wet: 0.42 });
     });
 
-    // ACT 5: MAIN BEAT DROP (13.0s) -> Colossal 3D "TEŞEKKÜRLER" shimmer reveal!
-    this._schedule(12.98, () => {
-      this._playClip('impact', { gain: 0.44, rate: 1.02, wet: 0.35 });
-      this._playClip('shimmer', { gain: 0.40, rate: 0.98, wet: 0.45 });
+    // ACT 5: Colossal 3D "TEŞEKKÜRLER" shimmer reveal
+    this._schedule(18.0, () => {
+      this._playClip('shimmer', { gain: 0.42, rate: 0.98, wet: 0.48 });
     });
   }
 
@@ -754,10 +755,13 @@ export class CosmicFinaleController {
     this.flash = Math.max(0, this.flash - dt * 1.45);
     this.shake = Math.max(0, this.shake - dt * 2.6);
 
-    // Continuous tension rumble right before fusion (Act 2 climax -> 6.45s drum hit)
+    // Continuous tension rumble during Act 2 convergence & Act 3 build-up to the 13.0s main drop
     if (t > 4.2 && t < 6.45) {
       const build = smoothstep(4.2, 6.42, t);
-      this.shake = Math.max(this.shake, build * 0.44);
+      this.shake = Math.max(this.shake, build * 0.42);
+    } else if (t > 9.5 && t < 13.0) {
+      const dropBuild = smoothstep(9.5, 12.96, t);
+      this.shake = Math.max(this.shake, dropBuild * 0.62);
     }
 
     // Dissolve Act 1 name badges
@@ -768,12 +772,12 @@ export class CosmicFinaleController {
       if (dp.life <= 0) this.dissolvingPills.splice(i, 1);
     }
 
-    // Update 3D perspective warp starfield speed by act (synced to arpeggio -> drums -> drop!)
+    // Update 3D perspective warp starfield speed by act (synced to arpeggio -> drums -> build-up -> MAIN DROP!)
     let warpSpeed = 0.65;
     if (t < 2.4) warpSpeed = lerp(0.5, 3.2, smoothstep(0.9, 2.4, t));
     else if (t < 6.45) warpSpeed = lerp(3.2, 7.2, smoothstep(2.4, 6.45, t));
-    else if (t < 8.0) warpSpeed = lerp(12.5, 5.8, smoothstep(6.45, 8.0, t));
-    else if (t < 12.6) warpSpeed = lerp(26.0, 5.2, smoothstep(8.0, 12.6, t));
+    else if (t < 13.0) warpSpeed = lerp(7.8, 15.5, smoothstep(6.45, 13.0, t)) + this.beat * 3.0;
+    else if (t < 17.55) warpSpeed = lerp(28.0, 5.2, smoothstep(13.0, 17.55, t));
     else warpSpeed = 0.52 + this.beat * 1.45;
 
     for (const ws of this.warpStars) {
@@ -892,21 +896,21 @@ export class CosmicFinaleController {
       }
     }
 
-    // === ACT 4 TRIGGER: HYPER-VELOCITY 3D LAUNCH INTO ELEVATED UPPER HORIZON AT t = 8.0s ===
-    if (t >= 8.0 && !this.launchTriggered) {
+    // === ACT 4 TRIGGER: MAIN BEAT DROP (13.0s) -> HYPER-VELOCITY 3D LAUNCH INTO ELEVATED UPPER HORIZON! ===
+    if (t >= 13.0 && !this.launchTriggered) {
       this.launchTriggered = true;
-      this.flash = 0.88;
+      this.flash = 0.95;
       this.flashHue = 178; // Electric aurora-cyan warp ignition flash
-      this.shake = 1.40;
+      this.shake = 1.50;
 
       this.shockwaves.push({
         x: convX,
         y: convY,
         color: '#ffffff',
         r: 12,
-        maxR: Math.hypot(w, h) * 0.72,
+        maxR: Math.hypot(w, h) * 0.76,
         life: 1.0,
-        speed: 1.35,
+        speed: 1.32,
         width: 8,
       });
       this.shockwaves.push({
@@ -914,7 +918,7 @@ export class CosmicFinaleController {
         y: convY,
         color: '#78f5d4',
         r: 12,
-        maxR: Math.hypot(w, h) * 0.58,
+        maxR: Math.hypot(w, h) * 0.60,
         life: 1.0,
         speed: 0.95,
         width: 5,
@@ -922,8 +926,8 @@ export class CosmicFinaleController {
     }
 
     // === ACT 4 UPDATE: Dramatic 3D Perspective Ascent from Foreground (0.49w, 0.72h) -> Spiral Galaxy Core (0.60w, 0.295h)! ===
-    if (t >= 8.0 && t <= 13.3) {
-      const lp = clamp((t - 8.0) / 4.5, 0, 1);
+    if (t >= 13.0 && t <= 18.3) {
+      const lp = clamp((t - 13.0) / 4.5, 0, 1);
       if (lp < 1) {
         if (lp < 0.35) {
           this.shake = Math.max(this.shake, (1 - lp / 0.35) * 0.78);
@@ -1002,7 +1006,7 @@ export class CosmicFinaleController {
 
     // Age wake path, wake rings, wake glitters, shockwaves, burst sparks
     for (let i = this.wakePath.length - 1; i >= 0; i--) {
-      this.wakePath[i].life -= dt * (t > 13.0 ? 0.48 : 0.24);
+      this.wakePath[i].life -= dt * (t > 17.5 ? 0.48 : 0.24);
       if (this.wakePath[i].life <= 0) this.wakePath.splice(i, 1);
     }
 
@@ -1048,7 +1052,7 @@ export class CosmicFinaleController {
     }
 
     // Update Act 5 floating golden stardust motes
-    if (t > 13.0) {
+    if (t > 17.5) {
       for (const m of this.thanksMotes) {
         m.x += m.vx * dt;
         m.y += m.vy * dt;
@@ -1062,7 +1066,7 @@ export class CosmicFinaleController {
     }
 
     // Notify host UI to show discreet replay/return pill once TEŞEKKÜRLER has gracefully arrived
-    if (t >= 15.8 && !this.thanksShown) {
+    if (t >= 20.8 && !this.thanksShown) {
       this.thanksShown = true;
       this._onRevealControls?.();
     }
@@ -1112,21 +1116,21 @@ export class CosmicFinaleController {
       this._drawSpiralingStars(ctx);
     }
 
-    // 5. ACT 3: Blazing Unified Celestial Core & Braided Multi-Color Student Helix (6.45s -> 8.20s)
-    if (t >= 6.40 && t < 8.20) {
+    // 5. ACT 3: Blazing Unified Celestial Core charging up through the build-up (6.45s -> 13.0s)
+    if (t >= 6.40 && t < 13.20) {
       this._drawFusionCore(ctx, convX, convY, w, h);
     }
 
-    // 6. ACT 4: 3D Perspective Launch from Foreground (0.49w, 0.72h) -> Elevated Spiral Galaxy Core (0.60w, 0.295h)!
-    if (t >= 7.95) {
+    // 6. ACT 4: MAIN DROP! 3D Perspective Launch from Foreground (0.49w, 0.72h) -> Elevated Spiral Galaxy Core (0.60w, 0.295h)!
+    if (t >= 12.95) {
       this._draw3DLaunchAndWake(ctx, w, h, vanishX, vanishY);
     }
 
     // 7. Supernova Shockwaves & Radial Sparks
     this._drawShockwavesAndSparks(ctx);
 
-    // 8. ACT 5: MAJESTIC 3D "TEŞEKKÜRLER" REVEAL ON THE 13.0s MAIN DROP!
-    if (t >= 12.95) {
+    // 8. ACT 5: MAJESTIC 3D "TEŞEKKÜRLER" REVEAL (after the beam vanishes into the galaxy!)
+    if (t >= 17.95) {
       this._drawMajesticThanks(ctx, w, h);
     }
 
@@ -1190,7 +1194,7 @@ export class CosmicFinaleController {
     const baseHue = (188 + this.t * 28) % 360;
     const compHue = (baseHue + 105) % 360;
     const pulse = 0.72 + 0.28 * Math.sin(this.t * 1.15);
-    const boost = this.t >= 6.5 && this.t <= 12.8 ? 1.55 : 1.0;
+    const boost = this.t >= 6.4 && this.t <= 17.6 ? 1.55 : 1.0;
 
     // Elevated spiral galaxy bloom locked right to (vanishX, vanishY)
     const cg = ctx.createRadialGradient(vanishX, vanishY, 6, vanishX, vanishY, Math.min(w, h) * 0.56);
@@ -1236,10 +1240,10 @@ export class CosmicFinaleController {
     const cy = vanishY;
     const fov = Math.min(w, h) * 0.96;
     const streakFactor =
-      this.t >= 8.0 && this.t < 12.95
-        ? lerp(1.0, 0.25, smoothstep(8.0, 12.95, this.t))
-        : this.t >= 3.2 && this.t < 8.0
-          ? smoothstep(3.2, 6.45, this.t) * 0.55
+      this.t >= 13.0 && this.t < 17.85
+        ? lerp(1.0, 0.25, smoothstep(13.0, 17.85, this.t))
+        : this.t >= 3.2 && this.t < 13.0
+          ? smoothstep(3.2, 13.0, this.t) * 0.72
           : this.beat * 0.22;
 
     ctx.lineCap = 'round';
@@ -1436,10 +1440,10 @@ export class CosmicFinaleController {
   }
 
   _drawFusionCore(ctx, cx, cy, w, h) {
-    const p = clamp((this.t - 6.45) / 1.55, 0, 1);
-    const fadeOut = 1 - smoothstep(7.98, 8.20, this.t);
-    const swell = easeOutExpo(p);
-    const pulse = 0.92 + 0.08 * Math.sin(this.t * 28) + this.beat * 0.14;
+    const p = clamp((this.t - 6.45) / 6.55, 0, 1);
+    const fadeOut = 1 - smoothstep(12.96, 13.20, this.t);
+    const swell = easeOutExpo(clamp(p * 1.4, 0, 1)) * (0.85 + p * 0.38);
+    const pulse = 0.92 + 0.08 * Math.sin(this.t * (18 + p * 22)) + this.beat * 0.22;
     const coreR = Math.min(w, h) * (0.095 + 0.045 * swell) * pulse;
 
     ctx.save();
@@ -1642,8 +1646,8 @@ export class CosmicFinaleController {
       }
     }
 
-    // 4. The blazing receding unified head beam itself (8.0s -> 12.50s)
-    const lp = (this.t - 8.0) / 4.5;
+    // 4. The blazing receding unified head beam itself (13.0s -> 17.50s)
+    const lp = (this.t - 13.0) / 4.5;
     if (lp >= 0 && lp < 1 && this.wakePath.length > 0) {
       const head = this.wakePath[this.wakePath.length - 1];
       const hp = project(head.x3d, head.y3d, head.z);
@@ -1664,9 +1668,9 @@ export class CosmicFinaleController {
       this._drawCelestialStar(ctx, hp.x, hp.y, headR * 0.95, '#78f5d4', this.t * 4, true);
     }
 
-    // 5. Iconic Far-Distant Final Star-Glint (✦) right at the galactic vanishing core (12.48s -> 13.30s)
-    if (this.t >= 12.48 && this.t <= 13.35) {
-      const gp = clamp((this.t - 12.48) / 0.82, 0, 1);
+    // 5. Iconic Far-Distant Final Star-Glint (✦) right at the galactic vanishing core (17.48s -> 18.30s)
+    if (this.t >= 17.48 && this.t <= 18.35) {
+      const gp = clamp((this.t - 17.48) / 0.82, 0, 1);
       const env = Math.sin(gp * Math.PI);
       const glintR = Math.min(w, h) * 0.085 * Math.pow(env, 0.65);
 
@@ -1729,14 +1733,14 @@ export class CosmicFinaleController {
    * with rotating volumetric golden backlight, metallic sheen sweep, and class constellation credits!
    */
   _drawMajesticThanks(ctx, w, h) {
-    const rev = clamp((this.t - 13.00) / 2.6, 0, 1);
+    const rev = clamp((this.t - 18.00) / 2.6, 0, 1);
     if (rev <= 0) return;
 
     const ease = easeOutCubic(rev);
     const beatPulse = this.beat || 0;
     const cx = w * 0.5;
     const cy = h * 0.48;
-    const floatY = Math.sin((this.t - 13.0) * 0.85) * 6;
+    const floatY = Math.sin((this.t - 18.0) * 0.85) * 6;
 
     ctx.save();
 
@@ -1754,7 +1758,7 @@ export class CosmicFinaleController {
     // 2. Majestic rotating volumetric color-shifting light halo behind the colossal 3D letters (BEAT REACTIVE!)
     const haloR = Math.min(w, h) * (0.56 + beatPulse * 0.10);
     const breath = 0.92 + 0.08 * Math.sin(this.t * 1.1);
-    const thanksHue = (42 + Math.sin((this.t - 13.0) * 0.42) * 145 + 360) % 360;
+    const thanksHue = (42 + Math.sin((this.t - 18.0) * 0.42) * 145 + 360) % 360;
     ctx.globalAlpha = ease * clamp(0.82 + beatPulse * 0.18, 0, 1);
     const hg = ctx.createRadialGradient(cx, cy + floatY, 12, cx, cy + floatY, haloR * breath);
     hg.addColorStop(0.0, `rgba(255, 236, 178, ${0.42 + beatPulse * 0.16})`);
@@ -1788,7 +1792,7 @@ export class CosmicFinaleController {
 
     // 3. THE COLOSSAL MAJESTIC 3D "TEŞEKKÜRLER" EMBLEM (ZERO BACKGROUND BOX + subtle beat lift!)
     ctx.globalCompositeOperation = 'source-over';
-    const scaleAnim = lerp(0.84, 1.0, ease) * (1 + Math.sin((this.t - 13.0) * 0.55) * 0.012 + beatPulse * 0.032);
+    const scaleAnim = lerp(0.84, 1.0, ease) * (1 + Math.sin((this.t - 18.0) * 0.55) * 0.012 + beatPulse * 0.032);
 
     if (this.thanksReady && this.thanksCanvas) {
       const targetW = Math.min(w * 0.74, 1080) * scaleAnim;
@@ -1806,7 +1810,7 @@ export class CosmicFinaleController {
       ctx.restore();
 
       // Periodic diagonal metallic sheen sweeping strictly inside the 3D letters!
-      const sweepCycle = (this.t - 14.5) % 4.6;
+      const sweepCycle = (this.t - 19.0) % 4.6;
       if (sweepCycle >= 0 && sweepCycle < 1.35 && this.thanksShimmerCanvas) {
         const sp = sweepCycle / 1.35;
         const sc = this.thanksShimmerCanvas;
@@ -1850,8 +1854,8 @@ export class CosmicFinaleController {
       ctx.restore();
     }
 
-    // 4. Class Constellation Signature Strip (gracefully fades in 1.6s after main drop)
-    const credAlpha = smoothstep(14.8, 16.6, this.t);
+    // 4. Class Constellation Signature Strip (gracefully fades in 1.8s after title)
+    const credAlpha = smoothstep(19.8, 21.6, this.t);
     if (credAlpha > 0.01) {
       const subY = cy + Math.min(h * 0.21, 165);
       ctx.save();

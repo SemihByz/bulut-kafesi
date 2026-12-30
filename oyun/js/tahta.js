@@ -15,7 +15,7 @@ import {
   sanitizeRoomCode,
 } from './realtime.js?v=6';
 import { renderQrToCanvas } from './qr.js?v=6';
-import { CosmicFinaleController } from './finale-engine.js?v=18';
+import { CosmicFinaleController } from './finale-engine.js?v=19';
 
 const ALT_BANDS = [
   { alt: 0.00, label: '0 m', name: 'Kafe Tepesi' },
