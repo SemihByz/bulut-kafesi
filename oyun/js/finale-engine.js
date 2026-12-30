@@ -1810,29 +1810,35 @@ export class CosmicFinaleController {
       ctx.restore();
 
       // Periodic diagonal metallic sheen sweeping strictly inside the 3D letters!
+      // Draw ONLY the specular gradient band first, then mask with destination-in so the
+      // base 3D lettering NEVER flashes or brightens globally.
       const sweepCycle = (this.t - 19.0) % 4.6;
-      if (sweepCycle >= 0 && sweepCycle < 1.35 && this.thanksShimmerCanvas) {
-        const sp = sweepCycle / 1.35;
+      if (sweepCycle >= 0 && sweepCycle < 1.55 && this.thanksShimmerCanvas) {
+        const sp = sweepCycle / 1.55;
         const sc = this.thanksShimmerCanvas;
         const sg = sc.getContext('2d');
         sg.globalCompositeOperation = 'source-over';
         sg.clearRect(0, 0, sc.width, sc.height);
-        sg.drawImage(this.thanksCanvas, 0, 0);
 
-        sg.globalCompositeOperation = 'source-atop';
-        const sx = lerp(-sc.width * 0.25, sc.width * 1.25, sp);
-        const bw = sc.width * 0.22;
-        const shGrad = sg.createLinearGradient(sx - bw, 0, sx + bw, sc.height * 0.65);
+        const bw = sc.width * 0.14;
+        const sx = lerp(-bw * 1.6, sc.width + bw * 1.6, sp);
+        const tilt = sc.height * 0.45;
+        const shGrad = sg.createLinearGradient(sx - bw, -tilt * 0.3, sx + bw, tilt);
         shGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
-        shGrad.addColorStop(0.45, 'rgba(255, 248, 215, 0.52)');
-        shGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
+        shGrad.addColorStop(0.32, 'rgba(255, 245, 200, 0.24)');
+        shGrad.addColorStop(0.50, 'rgba(255, 255, 255, 0.82)');
+        shGrad.addColorStop(0.68, 'rgba(255, 245, 200, 0.24)');
         shGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
         sg.fillStyle = shGrad;
         sg.fillRect(0, 0, sc.width, sc.height);
 
+        sg.globalCompositeOperation = 'destination-in';
+        sg.drawImage(this.thanksCanvas, 0, 0);
+        sg.globalCompositeOperation = 'source-over';
+
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = ease * 0.58;
+        ctx.globalAlpha = ease * 0.85;
         ctx.drawImage(sc, drawX, drawY, targetW, targetH);
         ctx.restore();
       }
