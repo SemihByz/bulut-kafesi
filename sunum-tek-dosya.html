@@ -863,31 +863,34 @@ body.is-fullscreen .deck-hud {
   display: none !important;
 }
 
-/* Tam Ekrandan Çıkış (Sol Alt Küçük Düğme) */
+/* Tam Ekrandan Çıkış (Sol Alt Küçük Çarpı Düğmesi) */
 .fs-exit-btn {
   position: fixed;
-  bottom: 14px;
-  left: 16px;
+  bottom: 12px;
+  left: 12px;
   z-index: 110;
   display: none;
   align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 999px;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
   border: 1px solid rgba(22, 24, 29, 0.14);
-  background: rgba(22, 24, 29, 0.72);
+  background: rgba(22, 24, 29, 0.65);
   color: #f8fafc;
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   backdrop-filter: blur(8px);
-  opacity: 0.42;
+  opacity: 0.35;
   transition: opacity 0.2s ease, background-color 0.2s ease;
 }
 .fs-exit-btn:hover {
-  opacity: 1;
-  background: rgba(22, 24, 29, 0.92);
+  opacity: 0.95;
+  background: rgba(22, 24, 29, 0.9);
 }
 body.is-fullscreen .fs-exit-btn {
   display: inline-flex;
@@ -2132,8 +2135,8 @@ kahve.fiyat     // Otomatik tamamlar!</div>
     <div class="overview-grid" id="overviewGrid"></div>
   </div>
 
-  <!-- Tam Ekrandan Çıkış (Sol Alt Küçük Düğme) -->
-  <button type="button" class="fs-exit-btn" id="fsExitBtn" title="Tam ekrandan çık (Esc)">↩ Çık</button>
+  <!-- Tam Ekrandan Çıkış (Sol Alt Küçük Çarpı Düğmesi) -->
+  <button type="button" class="fs-exit-btn" id="fsExitBtn" title="Tam ekrandan çık (Esc)" aria-label="Tam ekrandan çık">✕</button>
 
   <!-- Alt Kontrol Çubuğu -->
   <nav class="deck-hud">
